@@ -1,0 +1,660 @@
+// Variables de color
+$primary-blue: #0f3057;
+$header-blue: #1a4f8b;
+$bg-light: #f4f7f6;
+$text-dark: #333;
+$text-gray: #666;
+$border-color: #ddd;
+
+$color-excelente: #28a745;
+$color-normal: #17a2b8;
+$color-alerta: #ffc107;
+$color-critico: #dc3545;
+
+.evm-container {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background-color: #fff;
+    padding: 10px;
+    font-size: 12px;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+
+/* MENÚ SUPERIOR */
+.top-nav {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 15px;
+
+    .nav-btn {
+        padding: 10px 15px;
+        border: none;
+        background-color: #e9ecef;
+        color: #333;
+        font-weight: bold;
+        font-size: 11px;
+        border-radius: 4px;
+        cursor: pointer;
+
+        &.active {
+            background-color: #b30000;
+            color: white;
+        }
+    }
+}
+
+/* CABECERA (KPI CARDS) */
+.header-section {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 15px;
+    flex-wrap: wrap;
+
+    .programacion-select select {
+        padding: 10px;
+        border: 1px solid #1a4f8b;
+        border-radius: 4px;
+        color: #1a4f8b;
+        font-weight: bold;
+        font-size: 12px;
+        outline: none;
+    }
+
+    .kpi-cards {
+        display: flex;
+        gap: 10px;
+        flex: 1;
+        justify-content: flex-end;
+
+        .card {
+            display: flex;
+            align-items: center;
+            border: 1px solid $border-color;
+            border-radius: 4px;
+            padding: 8px 12px;
+            background: white;
+            min-width: 160px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+
+            .icon-circle {
+                width: 30px;
+                height: 30px;
+                border-radius: 50%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                color: white;
+                margin-right: 10px;
+
+                &.blue {
+                    background-color: #1a4f8b;
+                }
+
+                &.green {
+                    background-color: #28a745;
+                }
+
+                &.yellow {
+                    background-color: #ffc107;
+                    color: #333;
+                }
+
+                &.teal {
+                    background-color: #17a2b8;
+                }
+
+                &.purple {
+                    background-color: #6f42c1;
+                }
+            }
+
+            .card-info {
+                display: flex;
+                flex-direction: column;
+
+                span {
+                    font-size: 9px;
+                    color: $text-gray;
+                    font-weight: bold;
+                }
+
+                strong {
+                    font-size: 13px;
+                    color: $text-dark;
+                }
+            }
+        }
+    }
+}
+
+/* TABLA */
+.table-responsive {
+    overflow-x: auto;
+    margin-bottom: 20px;
+}
+
+.table-bordered {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+    text-align: center;
+
+    th,
+    td {
+        border: 1px solid $border-color;
+    }
+
+    thead {
+        .header-row-1 th {
+            background-color: $header-blue;
+            color: white;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+
+        .header-row-2 th {
+            background-color: $header-blue;
+            color: white;
+            font-weight: normal;
+            font-size: 10px;
+        }
+    }
+
+    tbody {
+        tr {
+            &:hover {
+                background-color: #f1f1f1;
+            }
+
+            &.row-total {
+                background-color: #f8f9fa;
+                font-weight: bold;
+                border-bottom: 2px solid #ccc;
+            }
+
+            &.row-alert {
+                background-color: #e8f5e9;
+            }
+        }
+
+        .col-name {
+            text-align: left;
+            font-weight: 500;
+            color: $primary-blue;
+            padding-left: 10px;
+
+            i {
+                margin-right: 5px;
+                color: #1a4f8b;
+            }
+        }
+    }
+}
+
+/* ESTADOS Y SEMÁFOROS */
+.status-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    font-weight: 500;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.status-excelente .dot {
+    background-color: $color-excelente !important;
+}
+
+.status-normal .dot {
+    background-color: $color-normal !important;
+}
+
+.status-alerta .dot {
+    background-color: $color-alerta !important;
+}
+
+.status-critico .dot {
+    background-color: $color-critico !important;
+}
+
+.text-red {
+    color: $color-critico !important;
+}
+
+.text-green {
+    color: $color-excelente !important;
+}
+
+.text-blue {
+    color: $primary-blue;
+}
+
+.text-success {
+    color: $color-excelente !important;
+}
+
+.text-warning {
+    color: $color-alerta !important;
+}
+
+.text-primary {
+    color: #007bff !important;
+}
+
+/* PIE DE PÁGINA */
+.footer-section {
+    display: flex;
+    flex-direction: row;
+    gap: 15px;
+    width: 100%;
+    margin-top: 20px;
+    align-items: stretch;
+
+    .footer-box {
+        flex: 1;
+        border: 1px solid $border-color;
+        border-radius: 4px;
+        display: flex;
+        flex-direction: column;
+        background-color: #fff;
+        overflow: hidden;
+
+        .box-header {
+            background-color: #343a40;
+            color: white;
+            padding: 8px;
+            font-weight: bold;
+            text-align: center;
+            font-size: 11px;
+            text-transform: uppercase;
+        }
+
+        .box-content {
+            padding: 10px;
+            font-size: 10px;
+            line-height: 1.4;
+            flex-grow: 1;
+
+            &.legend-list,
+            &.indicators-list {
+                div {
+                    margin-bottom: 8px;
+                    display: block;
+                }
+            }
+
+            &.status-list {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                column-gap: 10px;
+                row-gap: 10px;
+
+                .status-item {
+                    display: flex;
+                    align-items: flex-start;
+                    gap: 6px;
+
+                    .dot {
+                        margin-top: 3px;
+                    }
+
+                    .status-text {
+                        display: flex;
+                        flex-direction: column;
+
+                        .estado-title {
+                            font-weight: bold;
+                            font-size: 11px;
+                        }
+
+                        .estado-desc {
+                            color: $text-gray;
+                            font-size: 9.5px;
+                            line-height: 1.1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+.btn-custom-active {
+    color: #fafafa !important;
+    border-color: #6c757d !important;
+    background-color: #6c757d !important;
+}
+
+/* Días no laborables y hoy */
+.dia-no-lab {
+    background-color: #f8d7da !important;
+    color: #721c24;
+}
+
+.dia-hoy {
+    background-color: #d1ecf1 !important;
+    font-weight: bold;
+}
+
+/* Celdas monetarias */
+.money-cell {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    padding: 0 4px;
+    gap: 6px;
+}
+
+.money-symbol {
+    opacity: 0.45;
+    font-size: 0.78em;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+
+    i {
+        font-size: 0.85em;
+    }
+}
+
+.money-value {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    flex: 1;
+}
+
+/* =====================================================================
+   TABLA SUPERIOR
+   Sticky: thead con rowspan/colspan + 1ª columna fija horizontal
+   ===================================================================== */
+.tabla-superior-wrapper {
+    overflow: auto;
+    max-height: 65vh;
+    transition: max-height 0.3s ease;
+}
+
+.tabla-superior {
+    /* ⚠️ Alturas REALES del thead (mídelas en DevTools y ajusta si ves hueco) */
+    --row1: 46px;
+    /* fila 1 (rowspan/colspan) */
+    --row2: 28px;
+    /* fila 2 (subcabeceras)   */
+
+    border-collapse: separate;
+    border-spacing: 0;
+
+    /* -------- HEADER: todo sticky arriba -------- */
+    thead th {
+        position: sticky;
+        top: 0;
+        z-index: 30;
+        background-color: #0056b3;
+        color: #fff;
+        vertical-align: middle;
+    }
+
+    /* Fila 1: rowspan + colspan */
+    thead tr.header-row-1 th.th-rowspan,
+    thead tr.header-row-1 th.th-colspan {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        height: var(--row1);
+        background-color: #0056b3;
+        color: #fff;
+        vertical-align: middle;
+    }
+
+    /* 1ª columna (PARTIDA): sticky en ambos ejes */
+    thead tr.header-row-1 th.sticky-col-1 {
+        left: 0;
+        top: 0;
+        z-index: 50;
+        background-color: #0056b3;
+    }
+
+    /* Fila 2: se pega justo debajo de la fila 1 */
+    thead tr.header-row-2 th.th-row2 {
+        position: sticky;
+        top: var(--row1);
+        z-index: 35;
+        height: var(--row2);
+        background-color: #0056b3;
+        color: #fff;
+    }
+
+    /* -------- BODY: 1ª columna fija horizontal -------- */
+    tbody td.sticky-col-1 {
+        position: sticky;
+        left: 0;
+        z-index: 10;
+        background-color: #fff;
+        box-shadow: 2px 0 4px rgba(0, 0, 0, 0.08);
+    }
+
+    tbody tr.fila-seleccionada td.sticky-col-1 {
+        background-color: #fff3cd !important;
+    }
+}
+
+/* =====================================================================
+   TABLA INFERIOR
+   Sticky: barra título + thead + 1ª fila tbody + 2 columnas fijas
+   ===================================================================== */
+.tabla-inferior-wrapper {
+    /* ⚠️ Alturas REALES: barra título y thead (mídelas en DevTools) */
+    --titlebar-h: 28px;
+    --thead-h: 34px;
+
+    overflow: auto;
+    max-height: 45vh;
+    min-height: 0;
+}
+
+.titlebar-sticky {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background-color: #eef3fb;
+    border: 1px solid #d0d7e2;
+    border-bottom: none;
+    font-size: 10px;
+}
+
+.tabla-resumen-inferior {
+    width: max-content;
+    min-width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 10px;
+    white-space: nowrap;
+
+    th,
+    td {
+        box-sizing: border-box;
+        border: 1px solid #ddd;
+        padding: 4px 6px;
+        height: 26px;
+        line-height: 1.2;
+        font-size: 10px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        background-color: #fff;
+    }
+
+    /* --- Columnas fijas horizontales --- */
+    .col-sticky-1 {
+        position: sticky;
+        left: 0;
+        z-index: 6;
+        width: 260px;
+        min-width: 260px;
+        max-width: 260px;
+        text-align: left;
+        font-weight: 600;
+        background-color: #fff;
+        box-shadow: 2px 0 4px rgba(0, 0, 0, 0.08);
+    }
+
+    .col-sticky-2 {
+        position: sticky;
+        left: 260px;
+        z-index: 5;
+        width: 100px;
+        min-width: 100px;
+        max-width: 100px;
+        text-align: right;
+        background-color: #fff;
+        box-shadow: 2px 0 4px rgba(0, 0, 0, 0.08);
+    }
+
+    .col-dia {
+        width: 80px;
+        min-width: 80px;
+        max-width: 80px;
+        text-align: right;
+    }
+
+    .col-total-mes {
+        width: 110px;
+        min-width: 110px;
+        max-width: 110px;
+        text-align: right;
+        font-weight: 700;
+    }
+
+    /* --- THEAD sticky debajo de la barra de título --- */
+    thead th {
+        position: sticky;
+        top: var(--titlebar-h);
+        z-index: 12;
+        background-color: #0056b3 !important;
+        color: #fff !important;
+        text-align: center;
+        font-size: 10px;
+        height: var(--thead-h);
+    }
+
+    thead th.col-sticky-1 {
+        left: 0;
+        top: var(--titlebar-h);
+        z-index: 15;
+        text-align: left;
+        background-color: #0056b3 !important;
+    }
+
+    /* "Registro Meses Anteriores": sticky SOLO horizontal, no arriba */
+    thead th.col-sticky-2 {
+        left: 260px;
+        top: auto;
+        z-index: 14;
+        text-align: center;
+        background-color: #0056b3 !important;
+    }
+
+    /* --- Primera fila del tbody sticky --- */
+    tbody tr.first-sticky-row td {
+        position: sticky;
+        top: calc(var(--titlebar-h) + var(--thead-h));
+        z-index: 10;
+        background-color: #f2f2f2 !important;
+    }
+
+    /* col-sticky-1 (RESUMEN): sticky arriba + izquierda */
+    tbody tr.first-sticky-row td.col-sticky-1 {
+        left: 0;
+        top: calc(var(--titlebar-h) + var(--thead-h));
+        z-index: 16;
+        background-color: #f2f2f2 !important;
+    }
+
+    /* col-sticky-2 (Registro Meses Anteriores): sticky SOLO izquierda, no arriba */
+    tbody tr.first-sticky-row td.col-sticky-2 {
+        position: sticky;
+        left: 260px;
+        top: auto;
+        z-index: 15;
+        background-color: #f2f2f2 !important;
+    }
+
+    /* --- Filas de sección --- */
+    tr.fila-seccion td,
+    tr.fila-seccion td.col-sticky-1,
+    tr.fila-seccion td.col-sticky-2 {
+        background-color: #f2f2f2 !important;
+        font-weight: 700;
+    }
+
+    /* --- Fila de variación --- */
+    tr.fila-variacion td,
+    tr.fila-variacion td.col-sticky-1,
+    tr.fila-variacion td.col-sticky-2 {
+        background-color: #f2f2f2 !important;
+    }
+
+    /* --- Días no laborables / hoy --- */
+    thead th.dia-no-lab {
+        background-color: #f8d7da !important;
+        color: #721c24 !important;
+    }
+
+    thead th.dia-hoy {
+        background-color: #d1ecf1 !important;
+        color: #0056b3 !important;
+        font-weight: 700;
+    }
+
+    /* --- Celdas monetarias --- */
+    .money-cell {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        width: 100%;
+        gap: 3px;
+        padding: 0;
+    }
+
+    .money-symbol {
+        opacity: 0.45;
+        font-size: 0.78em;
+    }
+
+    .money-value {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+}
+
+/* Resalte de fila seleccionada en tabla superior */
+tr.fila-seleccionada {
+    background-color: #fff3cd !important;
+    outline: 2px solid #ffc107;
+    outline-offset: -1px;
+
+    td {
+        background-color: #fff3cd !important;
+        font-weight: 600;
+    }
+}
+
+tr.fila-no-seleccionable {
+    cursor: default !important;
+}
+
+tr:not(.fila-no-seleccionable) {
+    cursor: pointer;
+}

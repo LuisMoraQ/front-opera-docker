@@ -1250,8 +1250,8 @@ export class PlanillasComponent implements OnInit, OnChanges, OnDestroy {
     try {
       await this.cambioDeMes();
 
-      const inicio = this.calendarioFiltrado[0].dias[0].fecha;
-      const fin = this.calendarioFiltrado[0].dias[this.calendarioFiltrado[0].colspan - 1].fecha;
+      const inicio = this.convertirFecha(this.calendarioFiltrado[0].dias[0].fecha);
+      const fin = this.convertirFecha(this.calendarioFiltrado[0].dias[this.calendarioFiltrado[0].colspan - 1].fecha);
 
       // Peticiones iniciales
       const [registrosAsistencia, datos, montosAreas] = await Promise.all([
@@ -1259,7 +1259,8 @@ export class PlanillasComponent implements OnInit, OnChanges, OnDestroy {
         this.recursosHumanosService.listarHorarioYFeriadosArea({ id_proyecto: this.idProyecto, id_area: 0 }),
         this.listarMontosAreaPresAnaliticoRH()
       ]);
-
+      console.log('rango', inicio, fin);
+      console.log('registros', registrosAsistencia.length, registrosAsistencia.slice(0, 3));
       const diasMesVacios = new Array(this.calendarioFiltrado[0]?.colspan || 0).fill(null);
       const mesFormateado = this.obtenerMesFormateado();
 
@@ -1400,6 +1401,7 @@ export class PlanillasComponent implements OnInit, OnChanges, OnDestroy {
       }
 
       this.tablaFiltrada = tablaNueva;
+      console.log('')
       await this.recalcularTotales();
 
     } catch (error) {
@@ -1822,7 +1824,7 @@ export class PlanillasComponent implements OnInit, OnChanges, OnDestroy {
 
     registrosAsistencia.forEach(registro => {
       if (registro.id_usuario == id_usuario && registro.id_asignacion == id_asignacion) {
-        const clave = moment(registro.fecha).format('YYYY-MM-DD');
+        const clave = String(registro.fecha).split('T')[0];
         registroMap.set(clave, registro);
       }
     });
@@ -2029,7 +2031,7 @@ export class PlanillasComponent implements OnInit, OnChanges, OnDestroy {
       }
     };
   }
-  
+
   getSelectClass(tipoCodigo: string): string {
     const clases: { [key: string]: string } = {
       // Tipos originales

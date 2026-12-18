@@ -11,6 +11,7 @@ import { ModalBasicComponent } from 'src/app/shared/modal-basic/modal-basic.comp
 import { ChangeDetectorRef } from '@angular/core';
 import { PrincipalService } from 'src/app/servicios/principal.service';
 import { SubcontratosService } from 'src/app/servicios/subcontratos.service';
+import { RecursosHumanosService } from 'src/app/servicios/recursoshumanos.service';
 export interface rowacu {//revisar parametros de esta fila
   id_proyecto: any;
   indice: any;
@@ -66,6 +67,7 @@ export interface filaAcue {
   precio: number;
   parcial: number;
   agrupados?: any[]; // <--- Arreglo para almacenar los objetos originales del backend
+  esCabecera?: boolean;
 }
 @Component({
   selector: 'app-insumos-por-partida',
@@ -169,8 +171,20 @@ export class InsumosPorPartidaComponent implements OnInit {
 
   @ViewChild("modalRegistroSaldo") modalRegistroSaldo: ModalBasicComponent;
   @ViewChild("modalComparativaPartida") modalComparativaPartida: ModalBasicComponent;
+  private totalMOporIndice = new Map<number, number>();
+  mask_cant = '1.2-2';
+  cargosMO: any[] = [];
+  private moPorItem = new Map<string, any>();
+  private moPorIndice = new Map<string, any>();
+  private nombreCargo = new Map<string, string>();
+  private precioMO = new Map<string, number>();
+  private presuPorIndice = new Map<string, any>();
+  private precioMOPorNombre = new Map<string, number>();
 
-  constructor(private equiposServiciosService: EquiposServiciosService, private cdRef: ChangeDetectorRef, private toaster: ToastrService, public metradoService: MetradoService, private presuservice: PresupuestosService, public formService: FormsService, public principalService: PrincipalService, private subcontratosService: SubcontratosService) { }
+  private normMO(s: any): string {
+    return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
+  }
+  constructor(private RecursosHumanosService: RecursosHumanosService, private equiposServiciosService: EquiposServiciosService, private cdRef: ChangeDetectorRef, private toaster: ToastrService, public metradoService: MetradoService, private presuservice: PresupuestosService, public formService: FormsService, public principalService: PrincipalService, private subcontratosService: SubcontratosService) { }
 
   async ngOnInit() {
     try {
@@ -179,8 +193,9 @@ export class InsumosPorPartidaComponent implements OnInit {
       this.pintar();
       await this.listarPresupuesto()
       this.obtenerFechaHoy();
+      await this.obtenerJornadasSemanales()
+      await this.cargarNombresCargos()
       await this.listarPresActivid()
-      this.obtenerJornadasSemanales()
       await this.calendario()
       this.mostrar_carga_todo = false
     }
@@ -248,26 +263,74 @@ export class InsumosPorPartidaComponent implements OnInit {
   }
 
   async listarPresActivid(fecha = '') {
-    const obj = {
-      id_proyecto: this.id_proyecto,
-      fecha: fecha
-    }
+    const obj = { id_proyecto: this.id_proyecto, fecha: fecha }
 
     let res = await this.metradoService.listarPresupuestoActiv(obj);
+    if (fecha) {
+      const horasJornada = this.horasJornadaDe(fecha);   // una vez por día, igual para todas las partidas
+      for (const f of res) {
+        if (!f.unidad) continue;
+        const filas = this.calcularFilasManoObraAcu(f, horasJornada, this.rendimientoDe(f));
+        if (!filas.length) continue;
+
+        let mo = 0;
+        for (const x of filas) mo += x.parcial;
+        if (mo > 0) {
+          f.parcial = (Number(f.parcial) || 0) + mo;
+          f.tiene_registro = 1;
+        }
+      }
+    }
 
     this.datasourcePri = this.calcularAcumuladosJerarquicos(res);
-    this.titulos = this.datasourcePri.filter(ele => {
-      const long = ele.item.split('.');
-      return long.length == 1;
-    });
+    this.titulos = this.datasourcePri.filter(ele => ele.item.split('.').length == 1);
     if (this.titulos.length) {
-      const todos = {
-        item: 0,
-        descripcion: 'TODOS'
-      }
-      this.titulos.unshift(todos)
+      this.titulos.unshift({ item: 0, descripcion: 'TODOS' })
       this.tituloSeleccionado = 0
     }
+  }
+
+  // Jornada del día, sin efectos secundarios (a diferencia de obtenerHorasJornadaPorFecha, no toca el formulario)
+  private horasJornadaDe(fecha: string): number {
+    if (!fecha || !this.listaJornadasSemana?.length) return 0;
+    const [y, m, d] = String(fecha).split('T')[0].split('-').map(Number);
+    const dow = new Date(y, m - 1, d).getDay();
+    const pos = dow === 0 ? 7 : dow;
+    const j = this.listaJornadasSemana.find(x => Number(x.posicion_dia) === pos);
+    return j ? Number(j.horas_jornada) || 0 : 0;
+  }
+
+  // El rendimiento sí es propio de cada partida; se lee de presuPorIndice (búsqueda O(1))
+  private rendimientoDe(row: any): number {
+    return Number(this.presuPorIndice.get(String(row?.indice))?.rendimiento) ||
+      Number(row?.rendimiento) || 0;
+  }
+
+  calcularFilasManoObraAcu(row: any, horasJornada: number, rendimiento: number): any[] {
+    // 1. Buscamos la partida que nos envió el backend
+    const p = (row?.indice != null && this.moPorIndice.get(String(row.indice)))
+      || this.moPorItem.get(String(row?.item));
+
+    if (!p || !p.mano_obra || p.mano_obra.length === 0) return [];
+
+    // 2. Mapeamos directamente los datos calculados por el backend
+    return p.mano_obra.map((f: any) => {
+      return {
+        id_cargo: f.id_cargo,
+        nombre: f.descripcion,
+        descripcion: f.key_cargo, // Ej: "P - I"
+        cuadrilla: f.cantidad_hh, // Usamos las horas (1) como cuadrilla en el ACU
+        dh: f.cantidad_dh,        // Usamos el DH calculado (0.10588)
+        cantidad: f.cantidad_dh,  // Para la vista de insumos, la Cantidad es el DH
+        precio: f.precio,         // Usamos el precio calculado (8.47059)
+        parcial: f.parcial        // Usamos el parcial calculado (8.47059)
+      };
+    });
+  }
+
+  private costoManoObraPartida(f: any): number {
+    const p = this.moPorIndice.get(String(f.indice)) || this.moPorItem.get(String(f.item));
+    return Number(p?.costo_total_partida) || 0;
   }
 
   // calcularAcumuladosJerarquicos(data: any[]): any[] {
@@ -395,22 +458,35 @@ export class InsumosPorPartidaComponent implements OnInit {
   async listarPresupuesto() {
     let res = await this.presuservice.listarTopPresupuesto({ id_proyecto: this.id_proyecto });
     this.datasourcePri2 = res[0]
-    // this.titulos = this.datasourcePri.filter(ele => {
-    //   const long = ele.item.split('.');
-    //   return long.length == 1;
-    // });
-    // if (this.titulos.length) {
-    //   const todos = {
-    //     item: 0,
-    //     descripcion: 'TODOS'
-    //   }
-    //   this.titulos.unshift(todos)
-    //   this.tituloSeleccionado = 0
-    // }
     this.datasourcePriacu = res[1];
     this.datasourcePrisub = res[2];
     this.datasourcePrisubaux = JSON.stringify(res[2]);
 
+    // Índice por 'indice' para obtener rendimiento, und_rendi y jornada de cada partida
+    this.presuPorIndice.clear();
+    for (const f of this.datasourcePri2) {
+      this.presuPorIndice.set(String(f.indice), f);
+    }
+
+    // Precio de cada cargo de mano de obra según el ACU del expediente (clave: indice|DESCRIPCION)
+    this.precioMO.clear();
+    this.precioMOPorNombre.clear();
+    console.log('this.datasourcePriacu', this.datasourcePriacu)
+    for (const a of this.datasourcePriacu) {
+      if (a.id_tipo_insumo == 1 && a.num_det > 0 && a.unidad !== '') {
+        const precio = Number(a.precio) || 0;
+        const nombre = this.normMO(a.descripcion);
+        this.precioMO.set(`${a.indice}|${nombre}`, precio);
+        if (precio > 0 && !this.precioMOPorNombre.has(nombre)) {
+          this.precioMOPorNombre.set(nombre, precio);
+        }
+      }
+    }
+    for (const a of this.datasourcePriacu) {
+      if (a.id_tipo_insumo == 1 && a.num_det > 0 && a.unidad !== '') {
+        this.precioMO.set(`${a.indice}|${String(a.descripcion).trim().toUpperCase()}`, Number(a.precio) || 0);
+      }
+    }
   }
 
   filtrarTitulo() {
@@ -540,9 +616,9 @@ export class InsumosPorPartidaComponent implements OnInit {
     this.tipoSel = null
     this.seHicieronCambiosModal = false;
     this.totalAcueGeneral = 0;
+    await this.cargarManoObraDia(null)
     await this.listarPresActivid('');
     await this.marcarDiasConRegistro()
-
     this.mostrar_carga_todo = false
   }
 
@@ -933,19 +1009,16 @@ export class InsumosPorPartidaComponent implements OnInit {
   async seleccionDia(dia) {
     if (this.diaSeleccionado !== dia) {
       this.diaSeleccionado = dia;
-      this.presupuestoCargado = false; // Marcamos como no cargado para la nueva fecha
+      this.presupuestoCargado = false;
     } else {
       return;
     }
 
     if (this.diaSeleccionado) {
       this.mostrar_carga_todo = true;
-
-      // Ejecuta la carga y marca que ya se cargó
+      await this.cargarManoObraDia(this.diaSeleccionado?.fecha);
       await this.listarPresActivid(this.diaSeleccionado?.fecha);
       this.presupuestoCargado = true;
-
-
 
       if (this.filaSel !== null) {
         const acueDia = await this.listarAcuePartidaAlmacenado(this.filaSel, this.diaSeleccionado);
@@ -969,14 +1042,16 @@ export class InsumosPorPartidaComponent implements OnInit {
     this.buscando = true;
     this.tablaAcue = [];
 
+    const fp = this.presuPorIndice.get(String(row.indice));
+
     this.formDataPartida.reset({
       item: row.item,
       descripcion: row.descripcion,
       unidad: row.unidad,
       precio: row.precio,
-      rendimiento: row.rendimiento,
-      undrendimiento: row.und_rendi,
-      jornada: row.jornada,
+      rendimiento: fp?.rendimiento ?? row.rendimiento,
+      undrendimiento: fp?.und_rendi ?? row.und_rendi,
+      jornada: fp?.jornada ?? row.jornada,
       usuario: row.usuario,
     });
 
@@ -1023,29 +1098,26 @@ export class InsumosPorPartidaComponent implements OnInit {
   calcularTotalesGrupoAcue() {
     let subtotalGrupo = 0;
     let indiceCabecera = -1;
-    this.totalAcueGeneral = 0; // Reiniciar gran total
+    this.totalAcueGeneral = 0;
 
     for (let idx = 0; idx < this.tablaAcue.length; idx++) {
       const item = this.tablaAcue[idx];
 
-      // Si es cabecera de grupo
-      if (item.unidad === '' || item.unidad === null) {
+      if (item.esCabecera) {
         if (indiceCabecera !== -1) {
           this.tablaAcue[indiceCabecera].parcial = subtotalGrupo;
-          this.totalAcueGeneral += subtotalGrupo; // Acumular al gran total
+          this.totalAcueGeneral += subtotalGrupo;
         }
         indiceCabecera = idx;
         subtotalGrupo = 0;
       } else {
-        // Es un detalle del grupo
         subtotalGrupo += Number(item.parcial || 0);
       }
     }
 
-    // Último grupo de la tabla
     if (indiceCabecera !== -1) {
       this.tablaAcue[indiceCabecera].parcial = subtotalGrupo;
-      this.totalAcueGeneral += subtotalGrupo; // Acumular al gran total
+      this.totalAcueGeneral += subtotalGrupo;
     }
   }
 
@@ -1063,12 +1135,13 @@ export class InsumosPorPartidaComponent implements OnInit {
   formatoTAblaACue(row: any, acueDia: any[]) {
     this.tablaAcue = [];
 
-    // 1. Obtener horas de jornada a partir de la fecha seleccionada y actualizar el formulario
     const fechaSeleccionada = this.diaSeleccionado?.fecha;
     const horasJornada = this.obtenerHorasJornadaPorFecha(fechaSeleccionada);
-
-    // Obtener rendimiento actual para el cálculo de la cuadrilla (si no existe, default 0)
-    const rendimientoActual = Number(this.formDataPartida.get('rendimiento')?.value) || 0;
+    const rendimientoActual =
+      Number(this.presuPorIndice.get(String(row.indice))?.rendimiento) ||
+      Number(row?.rendimiento) ||
+      Number(this.formDataPartida.get('rendimiento')?.value) ||
+      0;
 
     const categorias = [
       { tipo: 1, nombre: 'MANO DE OBRA' },
@@ -1078,7 +1151,6 @@ export class InsumosPorPartidaComponent implements OnInit {
     ];
 
     categorias.forEach(cat => {
-      // Cabecera principal
       const cabecera: filaAcue = {
         id_proyecto: this.id_proyecto,
         indice: row.indice,
@@ -1092,12 +1164,38 @@ export class InsumosPorPartidaComponent implements OnInit {
         cantidad: 0,
         precio: 0,
         parcial: 0,
-        agrupados: []
+        agrupados: [],
+        esCabecera: true
       };
-
       this.tablaAcue.push(cabecera);
 
-      // Filtrar elementos de la categoría e índice actual
+      // ───── MANO DE OBRA: se calcula, no viene de registros ─────
+      if (cat.tipo === 1) {
+        let n = 1;
+        for (const f of this.calcularFilasManoObraAcu(row, horasJornada, rendimientoActual)) {
+          this.tablaAcue.push({
+            id_proyecto: this.id_proyecto,
+            indice: row.indice,
+            tipo: 1,
+            ind_gp: n++,
+            fecha: '',
+            mostrar: 1,
+            descripcion: f.descripcion,
+            unidad: 'HH',
+            cuadrilla: f.cuadrilla,
+            cantidad: f.cantidad,
+            precio: f.precio,
+            parcial: f.parcial,
+            agrupados: [],
+            esCabecera: false
+          });
+        }
+        console.log('ACU MO expediente', this.datasourcePriacu.filter(x => x.indice == row.indice && x.id_tipo_insumo == 1));
+        console.log('MO filas calculadas', this.calcularFilasManoObraAcu(row, horasJornada, rendimientoActual));
+        return;
+      }
+
+      // ───── EQUIPOS / MATERIALES / SUBCONTRATOS ─────
       const filtrados = acueDia.filter(ele =>
         Number(ele.tipo) === Number(cat.tipo) &&
         Number(ele.indice) === Number(row.indice)
@@ -1111,46 +1209,27 @@ export class InsumosPorPartidaComponent implements OnInit {
         const montoActual = Number(ele.monto_registro) || 0;
         const precioActual = Number(ele.precio) || 0;
 
-        // Normalizar para comparación
         const descNormalizada = descItem.toString().trim().toLowerCase();
         const undNormalizada = undItem.toString().trim().toLowerCase();
         const precioNormalizado = precioActual.toFixed(4);
-
-        // Clave del Map
         const clave = `${descNormalizada}_${undNormalizada}_${precioNormalizado}`;
 
-        // --- CÁLCULO DE CUADRILLA SEGÚN REGLAS DE NEGOCIO ---
+        // Cuadrilla solo para equipos con unidad 'hm'
         let cuadrillaCalculada: number | null = null;
-
-        if (horasJornada > 0) {
-          if (cat.tipo === 1) {
-            // 1. MANO DE OBRA: Se calcula si tiene unidad asignada
-            if (undNormalizada !== '') {
-              cuadrillaCalculada = (montoActual * rendimientoActual) / horasJornada;
-            }
-          } else if (cat.tipo === 2) {
-            // 2. EQUIPO: Solo si la unidad es 'hm'
-            if (undNormalizada === 'hm') {
-              cuadrillaCalculada = (montoActual * rendimientoActual) / horasJornada;
-            }
-          }
-          // Materiales (tipo 3) y Subcontratos (tipo 4) permanecen como null
+        if (horasJornada > 0 && cat.tipo === 2 && undNormalizada === 'hm') {
+          cuadrillaCalculada = (montoActual * rendimientoActual) / horasJornada;
         }
 
         if (mapaAgrupado.has(clave)) {
-          // Acumulación de registros existentes
           const existente = mapaAgrupado.get(clave)!;
           existente.cantidad += montoActual;
           existente.parcial = existente.cantidad * existente.precio;
 
-          // Recalcular cuadrilla con la nueva cantidad total
           if (existente.cuadrilla !== null && horasJornada > 0) {
             existente.cuadrilla = (existente.cantidad * rendimientoActual) / horasJornada;
           }
-
           existente.agrupados!.push(ele);
         } else {
-          // Crear nuevo elemento agrupado
           mapaAgrupado.set(clave, {
             id_proyecto: this.id_proyecto,
             indice: row.indice,
@@ -1164,12 +1243,12 @@ export class InsumosPorPartidaComponent implements OnInit {
             cantidad: montoActual,
             precio: precioActual,
             parcial: montoActual * precioActual,
-            agrupados: [ele]
+            agrupados: [ele],
+            esCabecera: false
           });
         }
       });
 
-      // Asignar subíndice (ind_gp) e insertar
       let indexGrupo = 1;
       mapaAgrupado.forEach(itemAgrupado => {
         itemAgrupado.ind_gp = indexGrupo;
@@ -1179,6 +1258,7 @@ export class InsumosPorPartidaComponent implements OnInit {
     });
 
     this.CalcRatio2();
+    console.log('this.tablaAcue', this.tablaAcue)
   }
 
   async modalAgregar(row: any) {
@@ -1263,6 +1343,33 @@ export class InsumosPorPartidaComponent implements OnInit {
         // Vinculamos los registros obtenidos de top_registro_monto_actividades a los equipos
         const listadoRegistros = Array.isArray(resRegistrosBD) ? resRegistrosBD : [];
         this.asignarRegistrosAEquipos(listadoRegistros, true);
+      } else if (row.tipo == 1) {
+        // 1. Calcular las horas de jornada y rendimiento de la partida
+        const horasJornada = this.obtenerHorasJornadaPorFecha(this.diaSeleccionado?.fecha);
+        const rendimientoPartida = this.rendimientoDe(partidaSeleccionada);
+
+        // 2. Usar la misma función dinámica que alimenta la tabla de afuera
+        const filasCalculadas = this.calcularFilasManoObraAcu(partidaSeleccionada, horasJornada, rendimientoPartida);
+
+        // 3. Mapear los datos para que el HTML del modal los renderice igual
+        this.listadoAgrupado = [{
+          detalle_registro_cabecera: 'MANO DE OBRA',
+          subcabeceras: [{
+            descripcion_agrupains: 'CUADRILLA DEL DÍA',
+            equipos: filasCalculadas.map(f => ({
+              descripcion_equipo: f.descripcion,
+              unidad: 'dh',
+              cuadrilla: f.cuadrilla,  // Muestra las horas
+              dh: f.dh,                // Muestra el DH calculado
+              precio: f.precio,        // (Opcional) Si quieres mostrarlo
+              parcial: f.parcial,      // (Opcional) Si quieres mostrarlo
+              registros: [],
+              registro_dia: null
+            }))
+          }]
+        }];
+
+        this.listadoAgrupadoOriginal = JSON.parse(JSON.stringify(this.listadoAgrupado));
       }
       this.busquedaMod = '';
       this.modalRegistroSaldo.show();
@@ -1364,140 +1471,108 @@ export class InsumosPorPartidaComponent implements OnInit {
     return Number(saldo.toFixed(4));
   }
 
-  // asignarRegistrosAEquipos(listadoRegistrosBD: any[], esSubcontrato: boolean = false) {
-  //   const idPartidaSel = this.datasourcePri[this.filaSel]?.indice;
-  //   const fechaActual = this.diaSeleccionado?.fecha;
+
+
+  // asignarRegistrosAEquipos(listadoRegistros: any[], esSubcontrato = false): void {
+  //   const fechaSel = this.diaSeleccionado?.fecha
+  //     ? this.diaSeleccionado.fecha.toString().split('T')[0]
+  //     : null;
+  //   const idPartidaSel = this.datasourcePri[this.filaSel]?.indice ?? null;
   //   const esTipo3 = this.tipoSel == 3;
 
-  //   if (!this.listadoAgrupado || !Array.isArray(this.listadoAgrupado)) return;
-
-  //   // Determinar dinámicamente el nombre de la propiedad clave según la entidad
-  //   const campoId = esSubcontrato ? 'id_subcontrato' : 'id_equipo';
-
-  //   // 1. PRIMER NIVEL: Iterar las Cabeceras Principal
   //   this.listadoAgrupado.forEach((cabecera: any) => {
-  //     if (cabecera && Array.isArray(cabecera.subcabeceras)) {
+  //     cabecera.subcabeceras.forEach((sub: any) => {
+  //       sub.equipos.forEach((eq: any) => {
 
-  //       // 2. SEGUNDO NIVEL: Iterar las Subcabeceras
-  //       cabecera.subcabeceras.forEach((sub: any) => {
-  //         if (sub && Array.isArray(sub.equipos)) {
+  //         const registrosDelDia = listadoRegistros.filter((r: any) => {
+  //           const fechaReg = r.fecha ? r.fecha.toString().split('T')[0] : null;
+  //           if (fechaReg !== fechaSel) return false;
 
-  //           // 3. TERCER NIVEL: Iterar los Equipos / Materiales / Subcontratos
-  //           sub.equipos.forEach((eq: any) => {
+  //           // Solo registros del mismo tipo (2, 3 o 4)
+  //           if (r.tipo !== undefined && r.tipo !== null && Number(r.tipo) !== Number(this.tipoSel)) {
+  //             return false;
+  //           }
 
-  //             // Asignar a eq.registros los registros correspondientes
-  //             // En asignarRegistrosAEquipos:
+  //           if (esTipo3) {
+  //             return Number(r.idregmov) === Number(eq.idregmov) &&
+  //               Number(r.nrosalida) === Number(eq.nrosalida) &&
+  //               Number(r.idsalida) === Number(eq.idsalida) &&
+  //               Number(r.id_registro) === Number(eq.id_registro);
+  //           }
 
-  //             eq.registros = (listadoRegistrosBD || []).filter((r: any) => {
-  //               const coincideTipo = Number(r.tipo) === Number(this.tipoSel);
+  //           const idEntidad = esSubcontrato ? eq.id_subcontrato : eq.id_equipo;
+  //           return Number(r.id_equipo) === Number(idEntidad);
+  //         });
 
-  //               if (esTipo3) {
-  //                 return coincideTipo &&
-  //                   Number(r.idregmov) === Number(eq.idregmov) &&
-  //                   Number(r.nrosalida) === Number(eq.nrosalida) &&
-  //                   Number(r.idsalida) === Number(eq.idsalida) &&
-  //                   Number(r.id_registro) === Number(eq.id_registro);
-  //               } else {
-  //                 // 1. Obtener los IDs del registro BD
-  //                 const idRegistroBD = r[campoId] ?? r.id_equipo;
-  //                 const idDesagregadoBD = r.id_desagregado;
+  //         eq.registros = registrosDelDia;
 
-  //                 // 2. Obtener los IDs del ítem en la lista (equipos / subcontratos)
-  //                 const idItemLista = eq[campoId] ?? eq.id_equipo;
-  //                 const idDesagregadoLista = eq.id_registro_desagregado ?? eq.id_desagregado;
+  //         const regPartida = registrosDelDia.find(
+  //           (r: any) => Number(r.indice) === Number(idPartidaSel)
+  //         ) || null;
 
-  //                 // 3. Comparación priorizando ID Desagregado o ID principal
-  //                 const coincideId = Number(idRegistroBD) === Number(idItemLista);
-  //                 const coincideDesagregado = idDesagregadoBD && idDesagregadoLista
-  //                   ? Number(idDesagregadoBD) === Number(idDesagregadoLista)
-  //                   : true;
-
-  //                 return coincideTipo && coincideId && coincideDesagregado;
-  //               }
-  //             });
-
-  //             // Asignar a regDia SOLO si coincide la FECHA y el ÍNDICE de la partida seleccionada
-  //             const regDia = eq.registros.find((r: any) => {
-  //               const fechaBD = r.fecha ? r.fecha.toString().split('T')[0] : '';
-  //               const coincideIndicePartida = Number(r.indice) === Number(idPartidaSel);
-  //               const coincideFecha = fechaBD === fechaActual;
-
-  //               return coincideFecha && coincideIndicePartida;
-  //             });
-
-  //             // Asignación individual para el input / día actual de la partida seleccionada
-  //             if (regDia) {
-  //               eq.registro_dia = regDia;
-  //               eq.monto_input = regDia.monto_registro;
-  //             } else {
-  //               eq.registro_dia = null;
-  //               eq.monto_input = null;
-  //             }
-  //           });
-  //         }
+  //         eq.registro_dia = regPartida;
+  //         eq.monto_input = regPartida
+  //           ? Number(Number(regPartida.monto_registro).toFixed(4))
+  //           : null;
   //       });
-  //     }
+  //     });
   //   });
 
-  //   // Copia de respaldo para filtros o búsquedas
   //   this.listadoAgrupadoOriginal = JSON.parse(JSON.stringify(this.listadoAgrupado));
   // }
 
   asignarRegistrosAEquipos(listadoRegistros: any[], esSubcontrato = false): void {
-    const fechaSeleccionada = this.diaSeleccionado?.fecha
-      ? this.diaSeleccionado.fecha.toString().split('T')[0]
-      : null;
-
-    const partidaSeleccionada = this.datasourcePri[this.filaSel];
-    const idPartidaSel = partidaSeleccionada?.indice ?? null;
+    const fechaSel = this.diaSeleccionado?.fecha ? this.diaSeleccionado.fecha.toString().split('T')[0] : null;
+    const idPartidaSel = this.datasourcePri[this.filaSel]?.indice ?? null;
 
     this.listadoAgrupado.forEach((cabecera: any) => {
       cabecera.subcabeceras.forEach((sub: any) => {
         sub.equipos.forEach((eq: any) => {
-          const idEntidad = esSubcontrato ? eq.id_subcontrato : eq.id_equipo;
-
-          // Todos los registros de este equipo/subcontrato en la fecha seleccionada,
-          // SIN filtrar por partida (para poder sumar el consumo total y calcular el saldo real)
           const registrosDelDia = listadoRegistros.filter((r: any) => {
             const fechaReg = r.fecha ? r.fecha.toString().split('T')[0] : null;
-            return r.id_equipo === idEntidad && fechaReg === fechaSeleccionada;
+            if (fechaReg !== fechaSel) return false;
+            if (Number(r.tipo) !== Number(this.tipoSel)) return false;
+
+            if (this.tipoSel == 3) {
+              return Number(r.idregmov) === Number(eq.idregmov) &&
+                Number(r.nrosalida) === Number(eq.nrosalida) &&
+                Number(r.idsalida) === Number(eq.idsalida) &&
+                Number(r.id_registro) === Number(eq.id_registro);
+            }
+
+            const idEntidad = esSubcontrato ? eq.id_subcontrato : eq.id_equipo;
+            return Number(r.id_equipo) === Number(idEntidad);
           });
 
           eq.registros = registrosDelDia;
 
-          // El registro ÚNICO correspondiente a la partida actualmente seleccionada
-          const registroPartidaActual = registrosDelDia.find(
-            (r: any) => Number(r.indice) === Number(idPartidaSel)
-          ) || null;
-
-          eq.registro_dia = registroPartidaActual;
-          eq.monto_input = registroPartidaActual
-            ? Number(Number(registroPartidaActual.monto_registro).toFixed(4))
-            : null;
+          const regPartida = registrosDelDia.find((r: any) => Number(r.indice) === Number(idPartidaSel)) || null;
+          eq.registro_dia = regPartida;
+          eq.monto_input = regPartida ? Number(Number(regPartida.monto_registro).toFixed(4)) : null;
         });
       });
     });
-  }
 
+    this.listadoAgrupadoOriginal = JSON.parse(JSON.stringify(this.listadoAgrupado));
+  }
   async cerrarModal() {
     this.modalRegistroSaldo.hide();
 
-    // Si hubo cambios en el modal, refrescamos la tabla ACUE
     if (this.seHicieronCambiosModal) {
-      this.mostrar_carga_todo = true
+      this.mostrar_carga_todo = true;
       if (this.filaSel !== null && this.diaSeleccionado) {
         const rowActual = this.datasourcePri[this.filaSel];
-        await this.listarPresActivid(this.diaSeleccionado?.fecha)
-        const acueDia = await this.listarAcuePartidaAlmacenado(this.filaSel, this.diaSeleccionado);
 
+        await this.listarPresActivid(this.diaSeleccionado?.fecha);
+
+        const acueDia = await this.listarAcuePartidaAlmacenado(this.filaSel, this.diaSeleccionado);
         await this.formatoTAblaACue(rowActual, acueDia);
         this.calcularTotalesGrupoAcue();
-        await this.marcarDiasConRegistro()
-      }
 
-      // Reiniciamos el flag
+        await this.marcarDiasConRegistro();
+      }
       this.seHicieronCambiosModal = false;
-      this.mostrar_carga_todo = false
+      this.mostrar_carga_todo = false;
     }
   }
 
@@ -1898,6 +1973,9 @@ export class InsumosPorPartidaComponent implements OnInit {
       fecha: dia.fecha
     }
     const res = await this.equiposServiciosService.listarAcuePartida(obj)
+    console.log('ACUE obj enviado', obj)
+    console.log('ACUE respuesta completa', res)
+    console.log('ACUE solo tipo 1', res.filter(x => Number(x.tipo) === 1))
     if (res.length) {
       return res
     } else {
@@ -1984,6 +2062,8 @@ export class InsumosPorPartidaComponent implements OnInit {
     this.tablaacusel = []
     await this.cambindiceselpresu(this.filaSel);
     const indice = this.datasourcePri[this.filaSel]?.indice;
+    console.log('ACU mano de obra', this.datasourcePriacu.filter(x => x.indice == indice && x.id_tipo_insumo == 1))
+    console.log('FILA partida', this.datasourcePri[this.filaSel])
     const filaPresupuesto = this.datasourcePri2[this.filaSel];
     const acumuladosEjecutado = await this.listarAcuePartidaAnteriores(indice, this.diaSeleccionado.fecha);
 
@@ -2090,6 +2170,8 @@ export class InsumosPorPartidaComponent implements OnInit {
       fecha: fecha
     }
     const resp = await this.equiposServiciosService.listarAcuePartidaAnteriores(obj)
+    console.log('ANTERIORES obj', obj)
+    console.log('ANTERIORES resp', resp)
     return resp
   }
 
@@ -2322,4 +2404,214 @@ export class InsumosPorPartidaComponent implements OnInit {
       console.error('Error al actualizar reg_actividades/horas_detalle tras eliminar:', error);
     }
   }
+
+  // agruparCargosParaManoObra(cargosData: any[], rowPartida: any): any[] {
+  //   let cargosPlanos: any[] = [];
+
+  //   // 1. Aplanar la estructura
+  //   if (Array.isArray(cargosData) && cargosData.length > 0) {
+  //     // Si viene como la estructura anidada del ejemplo
+  //     if (cargosData[0].detalle_registro_cabecera) {
+  //       cargosData.forEach((cab: any) => {
+  //         cab.subcabeceras?.forEach((sub: any) => {
+  //           sub.equipos?.forEach((eq: any) => {
+  //             if (Array.isArray(eq.cargo_obj)) {
+  //               cargosPlanos.push(...eq.cargo_obj);
+  //             } else if (eq.id_cargo) {
+  //               cargosPlanos.push(eq);
+  //             }
+  //           });
+  //         });
+  //       });
+  //     } else {
+  //       // Si ya viene plano
+  //       cargosPlanos = cargosData;
+  //     }
+  //   }
+
+  //   // 2. Agrupar por id_area
+  //   const mapaAreas = new Map<number, any>();
+  //   cargosPlanos.forEach((cargo: any) => {
+  //     const idArea = cargo.id_area || 0;
+  //     // Nombre genérico del área (esto es lo que salía como "ÁREA 0")
+  //     const nombreArea = idArea === 20 ? 'PERSONAL OBRERO' :
+  //       idArea === 21 ? 'PERSONAL TÉCNICO' : `ÁREA ${idArea}`;
+
+  //     if (!mapaAreas.has(idArea)) {
+  //       mapaAreas.set(idArea, {
+  //         id_area: idArea,
+  //         descripcion: nombreArea,
+  //         cargos: []
+  //       });
+  //     }
+  //     mapaAreas.get(idArea)!.cargos.push(cargo);
+  //   });
+
+  //   // 3. Construir la estructura final
+  //   const cabecera = {
+  //     detalle_registro_cabecera: 'MANO DE OBRA',
+  //     subcabeceras: [] as any[]
+  //   };
+
+  //   mapaAreas.forEach((area: any) => {
+  //     const subcabecera = {
+  //       descripcion_agrupains: area.descripcion,
+  //       equipos: [] as any[]
+  //     };
+
+  //     area.cargos.forEach((cargo: any) => {
+  //       // El nombre del cargo está en 'descripcion'
+  //       const nombreCargo = cargo.descripcion || cargo.cargo_descripcion || '';
+  //       const precioCargo = Number(cargo.precio_unitario || 0);
+  //       const idCargo = cargo.id_cargo;
+
+  //       subcabecera.equipos.push({
+  //         descripcion_equipo: nombreCargo,
+  //         unidad: 'hh',
+  //         horas_dia: this.obtenerHorasJornadaPorFecha(this.diaSeleccionado.fecha),
+  //         horas_detalle: null,
+  //         id_cargo: idCargo,
+  //         id_equipo: idCargo, // Alias para filtros
+  //         precio_unitario: precioCargo,
+  //         cargo_obj: cargo,
+  //         registros: [],
+  //         registro_dia: null,
+  //         monto_input: null,
+  //         metrado_diario_input: null,
+  //         cuadrilla_calculada: 0
+  //       });
+  //     });
+
+  //     cabecera.subcabeceras.push(subcabecera);
+  //   });
+
+  //   return [cabecera];
+  // }
+
+  // calcularCuadrillaDesdeMetrado(metrado: number, rendimiento: number, horasJornada: number): number {
+  //   if (!metrado || !rendimiento || !horasJornada) return 0;
+  //   // Fórmula: (Metrado * Rendimiento) / Jornada (inversa a tu fórmula de cantidad)
+  //   // OJO: Tu fórmula de cantidad era (Cuadrilla * Jornada) / Rendimiento.
+  //   // Si el usuario ingresa el METRADO, la cuadrilla se despeja:
+  //   // Cuadrilla = (Metrado * Rendimiento) / Jornada
+  //   return (metrado * rendimiento) / horasJornada;
+  // }
+
+  async recargarTablaDeInsumos() {
+    // Vuelve a traer los datos de la partida y actualiza la tabla izquierda
+    await this.listarPresActivid(this.diaSeleccionado?.fecha || '');
+
+    // Si tienes la tabla ACU abierta, recárgala también
+    if (this.filaSel !== null && this.diaSeleccionado) {
+      const row = this.datasourcePri[this.filaSel];
+      const acueDia = await this.listarAcuePartidaAlmacenado(this.filaSel, this.diaSeleccionado);
+      this.formatoTAblaACue(row, acueDia);
+    }
+  }
+
+  async cargarManoObraDia(fecha: string | null) {
+    this.moPorItem.clear(); this.moPorIndice.clear(); this.cargosMO = [];
+    if (!fecha) return;
+    const data = await this.RecursosHumanosService.listaractividadesagrupadas({
+      id_proyecto: this.id_proyecto, anio_mes: fecha.substring(0, 7), dia: fecha
+    });
+    console.log('MO cargos', data?.cargos);
+    console.log('MO partida[0]', data?.partidas?.[0]);
+    this.cargosMO = data?.cargos ?? [];
+    for (const p of data?.partidas ?? []) {
+      if (p.indice != null) this.moPorIndice.set(String(p.indice), p);
+      if (p.item != null) this.moPorItem.set(String(p.item), p);
+    }
+  }
+  private obtenerTipoCargo(c: any): string {
+    // 1. Campo explícito
+    const directo = c.tipo_cargo ?? c.tipo ?? c.categoria;
+    if (directo !== undefined && directo !== null && String(directo).trim() !== '') {
+      const n = String(directo).match(/[1-5]/);
+      if (n) return `T${n[0]}`;
+    }
+    // 2. Banderas categoria_t1..t5
+    for (let i = 1; i <= 5; i++) {
+      if (Number(c[`categoria_t${i}`]) === 1) return `T${i}`;
+    }
+    // 3. Sufijo en key_cargo (ej. "P_T1", "79-T2", "P|1")
+    const m = String(c.key_cargo ?? '').match(/(?:T|[_\-|\s])([1-5])\s*$/i);
+    return m ? `T${m[1]}` : '';
+  }
+
+  obtenerFilasManoObra(row: any): any[] {
+    const p = (row?.indice != null && this.moPorIndice.get(String(row.indice)))
+      || this.moPorItem.get(String(row?.item));
+    if (!p) return [];
+
+    const resolverNombre = (c: any): string => {
+      // key_cargo sin el sufijo de tipo
+      const keyBase = String(c.key_cargo ?? '')
+        .replace(/[_\-|\s]*T?[1-5]\s*$/i, '')
+        .trim().toUpperCase();
+      const claves = [
+        String(c.id_cargo ?? ''),
+        String(c.key_cargo ?? '').trim().toUpperCase(),
+        keyBase,
+        String(c.abreviatura ?? '').trim().toUpperCase(),
+        (keyBase.match(/\d+/) || [''])[0]
+      ];
+      for (const k of claves) {
+        if (k && this.nombreCargo.has(k)) return this.nombreCargo.get(k)!;
+      }
+      return c.descripcion ?? c.abreviatura ?? c.key_cargo;
+    };
+
+    const filas = this.cargosMO
+      .map(c => {
+        const nombre = resolverNombre(c);
+        const tipo = this.obtenerTipoCargo(c);
+        return {
+          id_cargo: c.id_cargo ?? c.key_cargo,
+          nombre,                                        // sin tipo (para buscar precio)
+          tipo,
+          descripcion: tipo ? `${nombre} - ${tipo}` : nombre,   // lo que se muestra
+          cuadrilla: Number(p.cuadrilla_total?.[c.key_cargo] || 0),
+          dh: Number(p.cantidad_utilizada_dh_total?.[c.key_cargo] || 0)
+        };
+      })
+      .filter(f => f.cuadrilla > 0 || f.dh > 0);
+
+    // Orden: por nombre y luego por tipo (PEON - T1, PEON - T2, ...)
+    filas.sort((a, b) =>
+      a.nombre.localeCompare(b.nombre) || a.tipo.localeCompare(b.tipo));
+
+    return filas;
+  }
+  async cargarNombresCargos() {
+    const res = await this.RecursosHumanosService.listarCargosPorArea({ id_proyecto: this.id_proyecto });
+
+    const cargos: any[] = [];
+    const aplanar = (x: any): void => {
+      if (Array.isArray(x)) {
+        for (const el of x) aplanar(el);
+      } else if (x && typeof x === 'object') {
+        if (x.id_cargo != null) {
+          cargos.push(x);
+          return;
+        }
+        if (x.cargo_obj) aplanar(x.cargo_obj);
+        if (x.subcabeceras) aplanar(x.subcabeceras);
+        if (x.equipos) aplanar(x.equipos);
+      }
+    };
+    aplanar(res);
+
+    this.nombreCargo.clear();
+    for (const c of cargos) {
+      const nombre = String(c.descripcion ?? '').trim();
+      if (!nombre) continue;
+      this.nombreCargo.set(String(c.id_cargo), nombre);
+      if (c.abreviatura) {
+        this.nombreCargo.set(String(c.abreviatura).trim().toUpperCase(), nombre);
+      }
+    }
+    console.log('NOMBRES CARGOS', Array.from(this.nombreCargo.entries()));
+  }
+
 }

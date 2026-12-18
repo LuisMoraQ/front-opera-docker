@@ -189,7 +189,7 @@
                                 <td appAnchocol [ancho]="30" [ngClass]="{'highlight': filaSel == indice}"
                                     appPintarfilapre [tipo]="titulo1" [color]="titulo1color" [letra]="titulo1letra"
                                     [item]="row.item" [separador]="'.'" [partida]="row.unidad!=''?true:false">
-                                    <i *ngIf="row.tiene_registro" [ngbTooltip]="'tiene registro ACU'"
+                                    <i *ngIf="row.tiene_registro && diaSeleccionado" [ngbTooltip]="'tiene registro ACU'"
                                         class="icofont icofont-check-circled text-success"></i>
                                 </td>
                             </tr>
@@ -592,21 +592,18 @@
                 </button>
             </mat-form-field>
 
-            <!-- ACCIONES Y BOTONES SUPERIORES -->
-            <div class="col-5 d-flex justify-content-end pr-0 align-items-center">
-                <!-- Botón para activar/desactivar el modo selección por Checkbox -->
+            <!-- ACCIONES: solo para tipos editables (2, 3, 4) -->
+            <div class="col-5 d-flex justify-content-end pr-0 align-items-center" *ngIf="tipoSel != 1">
                 <button type="button" class="btn btn-mini btn-outline-info mr-1" [class.active]="modoSeleccion"
                     (click)="toggleModoSeleccion()" title="Seleccionar filas">
                     <i class="icofont icofont-ui-check"></i>
                 </button>
 
-                <!-- Botón para eliminar los ítems marcados con Checkbox -->
                 <button *ngIf="modoSeleccion" type="button" class="btn btn-mini btn-danger mr-1"
                     (click)="eliminarSeleccionados()" title="Eliminar seleccionados">
                     <i class="icofont icofont-trash"></i> Eliminar Selección
                 </button>
 
-                <!-- Botón Limpiar Todo (Original) -->
                 <button type="button" class="btn btn-mini btn-outline-primary" title="Limpiar todo el día"
                     *ngIf="!modoSeleccion" (click)="limpiarTodoDia()" (mouseup)="quitarfoco($event);">
                     <i class="icofont icofont-trash icono-but"></i>
@@ -618,26 +615,28 @@
             <table class="table-bordered tab-10">
                 <thead class="headsticky text-center">
                     <tr class="header-custom">
-                        <!-- HEADER CON CHECKBOX PRINCIPAL / MAESTRO -->
                         <th appAnchocol [ancho]="30" rowspan="2">
-                            <input *ngIf="modoSeleccion" type="checkbox" [(ngModel)]="seleccionarTodos"
+                            <input *ngIf="modoSeleccion && tipoSel != 1" type="checkbox" [(ngModel)]="seleccionarTodos"
                                 (change)="onToggleSeleccionarTodos()" />
                         </th>
                         <th appAnchocol [ancho]="150" [detalle]="true" rowspan="2">DESCRIPCION DEL BIEN O SERVICIO</th>
                         <th appAnchocol [ancho]="30" rowspan="2">UND</th>
-                        <th colspan="4">REGISTRO DE MATERIAL</th>
+                        <th [attr.colspan]="tipoSel == 1 ? 2 : 3">
+                            {{ tipoSel == 1 ? 'REGISTRO DE MANO DE OBRA' : 'REGISTRO DE MATERIAL' }}
+                        </th>
                     </tr>
                     <tr class="header-custom">
-                        <th appAnchocol [ancho]="80">INGRESADO</th>
-                        <th appAnchocol [ancho]="80">SALDO</th>
-                        <th appAnchocol [ancho]="80">UTILIZADO</th>
+                        <th appAnchocol [ancho]="80">{{ tipoSel == 1 ? 'CUADRILLA' : 'INGRESADO' }}</th>
+                        <th appAnchocol [ancho]="80">{{ tipoSel == 1 ? 'DH' : 'SALDO' }}</th>
+                        <th appAnchocol [ancho]="80" *ngIf="tipoSel != 1">UTILIZADO</th>
                     </tr>
                 </thead>
                 <tbody>
                     <ng-container *ngFor="let cabecera of listadoAgrupado">
                         <!-- FILA CABECERA PRINCIPAL -->
                         <tr class="bg-primary text-white font-weight-bold">
-                            <td colspan="7" class="text-left pl-3" style="background-color: #0056b3; color: white;">
+                            <td [attr.colspan]="tipoSel == 1 ? 5 : 6" class="text-left pl-3"
+                                style="background-color: #0056b3; color: white;">
                                 <i class="icofont icofont-folder mr-1"></i> {{ cabecera.detalle_registro_cabecera }}
                             </td>
                         </tr>
@@ -645,36 +644,38 @@
                         <ng-container *ngFor="let sub of cabecera.subcabeceras">
                             <!-- FILA SUBCABECERA -->
                             <tr class="bg-light font-weight-bold">
-                                <td colspan="7" class="text-left pl-4"
+                                <td [attr.colspan]="tipoSel == 1 ? 5 : 6" class="text-left pl-4"
                                     style="background-color: #e9ecef; color: #495057;">
                                     <i class="icofont icofont-sub-listing mr-1"></i> {{ sub.descripcion_agrupains }}
                                 </td>
                             </tr>
 
-                            <!-- DETALLE DE EQUIPOS / REGISTROS -->
                             <ng-container *ngFor="let eq of sub.equipos">
 
                                 <!-- CASO 1: SUB-CABECERA SECUNDARIA (Sin Unidad) -->
                                 <tr *ngIf="!eq.unidad" class="bg-secondary text-white font-weight-bold">
-                                    <td colspan="7" class="text-left pl-5"
+                                    <td [attr.colspan]="tipoSel == 1 ? 5 : 6" class="text-left pl-5"
                                         style="background-color: #6c757d; color: white;">
                                         <i class="icofont icofont-list mr-1"></i> {{ eq.descripcion_equipo }}
                                     </td>
                                 </tr>
 
-                                <!-- CASO 2: EQUIPO / REGISTRO NORMAL (Con Unidad) -->
+                                <!-- CASO 2: FILA NORMAL (Con Unidad) -->
                                 <tr *ngIf="eq.unidad" (click)="selFilRegAct(eq)" class="cursor-pointer">
 
-                                    <!-- COLUMNA 0: MUESTRA CHECKBOX SI ESTÁ ACTIVO EL MODO Y ES UN REGISTRO VÁLIDO CON ID_REG -->
+                                    <!-- COLUMNA 0: CHECKBOX / CHECK ICON -->
                                     <td class="text-center" (click)="$event.stopPropagation()">
-                                        <ng-container *ngIf="modoSeleccion && eq.horas_dia && eq.registro_dia?.id_reg">
-                                            <input type="checkbox" [(ngModel)]="eq.seleccionado"
-                                                (change)="verificarSeleccionIndividual()" />
-                                        </ng-container>
+                                        <ng-container *ngIf="tipoSel != 1">
+                                            <ng-container
+                                                *ngIf="modoSeleccion && eq.horas_dia && eq.registro_dia?.id_reg">
+                                                <input type="checkbox" [(ngModel)]="eq.seleccionado"
+                                                    (change)="verificarSeleccionIndividual()" />
+                                            </ng-container>
 
-                                        <ng-container *ngIf="!modoSeleccion">
-                                            <i *ngIf="eq.unidad && eq.registro_dia"
-                                                class="icofont icofont-check-circled text-success"></i>
+                                            <ng-container *ngIf="!modoSeleccion">
+                                                <i *ngIf="eq.unidad && eq.registro_dia"
+                                                    class="icofont icofont-check-circled text-success"></i>
+                                            </ng-container>
                                         </ng-container>
                                     </td>
 
@@ -683,29 +684,44 @@
                                     </td>
 
                                     <td class="text-center">{{ eq.unidad }}</td>
-                                    <td class="text-right">{{ (eq.horas_dia | number:'1.4-4') || '-' }}</td>
-                                    <td class="text-right">
-                                        {{ (eq.horas_dia ? calcularSaldo(eq) : 0) | number:'1.4-4' }}
-                                    </td>
 
-                                    <td class="text-center p-1">
-                                        <input *ngIf="eq.unidad && eq.horas_dia" type="text"
-                                            class="form-control form-control-sm text-right px-1 py-0"
-                                            style="height: 24px; font-size: 0.8rem;"
-                                            [textMask]="formService.maskUsAmountDecimal4" [(ngModel)]="eq.monto_input"
-                                            (focus)="guardarValorPrevio(eq)" (ngModelChange)="validarYLimitarMonto(eq)"
-                                            (blur)="procesarGuardadoRegistro(eq)" onClick="this.select();"
-                                            autocomplete="off" />
+                                    <!-- ============================================== -->
+                                    <!-- MANO DE OBRA (TIPO 1): SOLO VISUAL             -->
+                                    <!-- ============================================== -->
+                                    <ng-container *ngIf="tipoSel == 1">
+                                        <td class="text-right">{{ (eq.cuadrilla || 0) | number:'1.2-2' }}</td>
+                                        <td class="text-right">{{ (eq.dh || 0) | number:'1.2-4' }}</td>
+                                    </ng-container>
 
-                                        <span *ngIf="!eq.unidad || !eq.horas_dia">-</span>
-                                    </td>
+                                    <!-- ============================================== -->
+                                    <!-- OTROS TIPOS (2, 3, 4): INGRESADO / SALDO / INPUT -->
+                                    <!-- ============================================== -->
+                                    <ng-container *ngIf="tipoSel != 1">
+                                        <td class="text-right">{{ (eq.horas_dia | number:'1.4-4') || '-' }}</td>
+                                        <td class="text-right">
+                                            {{ (eq.horas_dia ? calcularSaldo(eq) : 0) | number:'1.4-4' }}
+                                        </td>
+                                        <td class="text-center p-1">
+                                            <input *ngIf="eq.unidad && eq.horas_dia" type="text"
+                                                class="form-control form-control-sm text-right px-1 py-0"
+                                                style="height: 24px; font-size: 0.8rem;"
+                                                [textMask]="formService.maskUsAmountDecimal4"
+                                                [(ngModel)]="eq.monto_input" (focus)="guardarValorPrevio(eq)"
+                                                (ngModelChange)="validarYLimitarMonto(eq)"
+                                                (blur)="procesarGuardadoRegistro(eq)" onClick="this.select();"
+                                                autocomplete="off" />
+
+                                            <span *ngIf="!eq.unidad || !eq.horas_dia">-</span>
+                                        </td>
+                                    </ng-container>
                                 </tr>
                             </ng-container>
 
-                            <!-- MENSAJE SI EL AGRUPAMIENTO NO TIENE EQUIPOS -->
+                            <!-- MENSAJE SI EL AGRUPAMIENTO NO TIENE FILAS -->
                             <tr *ngIf="sub.equipos.length === 0">
-                                <td colspan="7" class="text-center text-muted font-italic">
-                                    Sin equipos asignados en este grupo
+                                <td [attr.colspan]="tipoSel == 1 ? 5 : 6" class="text-center text-muted font-italic">
+                                    {{ tipoSel == 1 ? 'Sin mano de obra vinculada en este día' : 'Sin equipos asignados
+                                    en este grupo' }}
                                 </td>
                             </tr>
                         </ng-container>

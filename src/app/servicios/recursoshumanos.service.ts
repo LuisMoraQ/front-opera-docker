@@ -1595,10 +1595,11 @@ export class RecursosHumanosService {
 
         const url = `${this.enviUrl}/api/recursoshumanos/listaractividadesagrupadas`;
 
+        // Usamos .toPromise() nativo de tu versión de RxJS
         return this.http.post<any>(url, formData).pipe(
             map(res => {
                 if (!res) {
-                    throw new Error("No se pudo obtener el calendario de actividades.");
+                    throw new Error("No se pudo obtener las actividades agrupadas.");
                 }
                 return res;
             }),
@@ -1951,7 +1952,72 @@ export class RecursosHumanosService {
             )
             .toPromise();
     }
+
+    valorEjecutadoPorMes(params: { id_proyecto: number }): Promise<any> {
+        const formData = new FormData();
+        formData.append('id_proyecto', String(params.id_proyecto));
+        const url = this.enviUrl + '/api/recursoshumanos/valorEjecutadoPorMes';
+        return this.http.post<any>(url, formData)
+            .pipe(
+                map(res => {
+                    if (!res) throw new Error('Respuesta vacía del servidor');
+                    return res;
+                }),
+                catchError(err => throwError(() => err))
+            )
+            .toPromise();
+    }
+
+    valorRealPorMes(params: { id_proyecto: number }): Promise<any> {
+        const formData = new FormData();
+        formData.append('id_proyecto', String(params.id_proyecto));
+        const url = this.enviUrl + '/api/recursoshumanos/valorRealPorMes'; // Ajusta la ruta si es necesario
+        return this.http.post<any>(url, formData)
+            .pipe(
+                map(res => {
+                    if (!res) throw new Error('Respuesta vacía del servidor');
+                    return res;
+                }),
+                catchError(err => throwError(() => err))
+            )
+            .toPromise();
+    }
+
+    resumenEvmMes(params: { id_proyecto: string; anio_mes: string }): Promise<any> {
+        const formData = new FormData();
+        formData.append('id_proyecto', params.id_proyecto);
+        formData.append('anio_mes', params.anio_mes);
+
+        const url = `${this.enviUrl}/api/recursoshumanos/resumen-evm-mes`;
+
+        return this.http.post<any>(url, formData).pipe(
+            map(res => {
+                if (!res) throw new Error('No se pudo obtener el resumen EVM del mes.');
+                return res;
+            }),
+            catchError(err => throwError(() => err))
+        ).toPromise();
+    }
+
+    resumenEvmAcumuladoPartida(params: { id_proyecto: string; indice: string; anio_mes: string }): Promise<any> {
+        const formData = new FormData();
+        formData.append('id_proyecto', params.id_proyecto);
+        formData.append('indice', params.indice);
+        formData.append('anio_mes', params.anio_mes);
+
+        const url = `${this.enviUrl}/api/recursoshumanos/resumen-evm-acumulado-partida`;
+
+        return this.http.post<any>(url, formData).pipe(
+            map(res => {
+                if (!res) throw new Error('No se pudo obtener el acumulado EVM.');
+                return res;
+            }),
+            catchError(err => throwError(() => err))
+        ).toPromise();
+    }
 }
+
+
 
 
 

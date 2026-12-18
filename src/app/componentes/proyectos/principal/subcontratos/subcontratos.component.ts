@@ -168,6 +168,32 @@ export class SubcontratosComponent implements OnInit {
   partidaSeleccionada: any = null;
   idxTiempoVinculando: number | null = null;
   vinculandoTodasFilas = false;
+  crearSubcontratosAutomatico: boolean = false;
+  decimalesVisualizacion: number = 2;
+  opcionesDecimales = [2, 3, 4, 5];
+  subcontratosSincronizadosGlobal: any[] = [];
+  requerimientosDisponibles: any[] = [];
+  mostrarDetalleHoras = false; // lo usa la subvista 3
+  private ctxEdicion: { idxFila: number; idxDia: number | null; tipo: string } | null = null;
+  private idSubcontratoDetalle = null; // (no se usa si no lo necesitas, puedes omitirlo)
+
+  private get tipoActivo(): string { return this.ctxEdicion?.tipo ?? this.tipoSeleccionado; }
+
+  get mostrarTablaTiempos(): boolean {
+    if (this.selFilPlan === null) return false;
+    if (this.tipoSeleccionado === 'MES') return true;
+    return this.celdaSel[0] !== null && this.celdaSel[1] !== null;
+  }
+  tipoVisual(t: string): string { return t === 'GLOBAL' ? 'PROPIA' : (t || ''); }
+
+  private r5(n: number): number { return Number((n || 0).toFixed(5)); }
+  cargarTodosLosSaldos: boolean = false;
+
+  trackReq = (_: number, r: any) => r.indexOriginal;
+  indexGrupoParaAgregar: number | null = null;
+  totalManual = false;
+  private horasDiaPrevio = 0;
+  private regsActividadHuerfanos: number[] = [];
   constructor(private RecursosHumanosService: RecursosHumanosService, private fb: FormBuilder, public formService: FormsService, private _logisticaService: LogisticaService, private equiposServiciosService: EquiposServiciosService, private encriptadorService: EncriptadorService, private subcontratosService: SubcontratosService, private toaster: ToastrService) { }
 
   async ngOnInit() {
@@ -234,104 +260,38 @@ export class SubcontratosComponent implements OnInit {
   }
 
   async listarSubcontratos(desagregados: any[]) {
-    const obj = {
-      id_proyecto: this.id_proyecto,
-      id_registro: this.id_registro
-    };
-
+    const obj = { id_proyecto: this.id_proyecto, id_registro: this.id_registro };
     const response = await this.subcontratosService.listarSubcontratos(obj);
+    const lista = desagregados || [];
+
     if (response?.length) {
       for (const element of response) {
         if (element.index_grupo !== 0) {
-          // 1. Asignamos desagregados pertenecientes a este equipo
-          element.desagregadosCompleto = desagregados.filter(
-            ele => ele.id_subcontrato == element.id_subcontrato
-          );
-
-          // 2. Preservamos los datos originales de la BD
-          const precioBD = Number(element.precio_unitario) || 0;
-          const cantidadBD = Number(element.cantidad) || 0;
-          const tiempoBD = Number(element.tiempo_registrado) || 0;
-
-          element.precio_unitario = precioBD;
-          element.parcial = cantidadBD * precioBD;
-
-          // 3. Calculamos la suma acumulada de las horas/días de los desagregados
-          const sumaDesagregados = await this.calcularTotalDesagregado(element);
-
-          if (element.tipo === 'GLOBAL') {
-            // 1. Preservamos el tiempo registrado base de la BD (ej. 80)
-            element.tiempo_registrado = tiempoBD > 0 ? tiempoBD : sumaDesagregados;
-
-            // 2. Preservamos el total_registrado original de la BD (22800)
-            // Si no viniera de la BD, tomamos el cálculo base (tiempoBD * precioBD)
-            const totalOriginalBD = (Number(element.total_registrado) > 0)
-              ? Number(element.total_registrado)
-              : (tiempoBD * precioBD);
-
-            // Mantenemos los 22800 intactos
-            element.total_registrado = totalOriginalBD;
-
-          } else {
-            // Para H-M, DIA, MES: Sí depende del avance consumido * precio unitario
-            element.tiempo_registrado = sumaDesagregados;
-            element.total_registrado = element.tiempo_registrado * precioBD;
-          }
+          element.desagregadosCompleto = lista.filter(ele => ele.id_subcontrato == element.id_subcontrato);
+          const precio = Number(element.precio_unitario) || 0;
+          element.precio_unitario = precio;
+          element.parcial = (Number(element.cantidad) || 0) * precio;
+          // para todos los tipos (incluida PROPIA/GLOBAL) lo registrado = suma de desagregados
+          element.tiempo_registrado = this.calcularTotalDesagregado(element);
+          element.total_registrado = element.tiempo_registrado * precio;
         }
       }
-
       this.tablaSubcontratosCompleto = response;
     }
-
-
   }
 
   calcularTotalDesagregado(servicio: any): number {
-    const tiempoOriginal = Number(servicio.tiempo_registrado) || 0;
-
-    if (!servicio.desagregadosCompleto || servicio.desagregadosCompleto.length === 0) {
-      return tiempoOriginal;
-    }
-
-    const suma = servicio.desagregadosCompleto.reduce((total: number, d: any) => {
-      // 1. Tipos Por Horas/Día Directo (H-M, DIA)
-      if (servicio.tipo === 'H-M' || servicio.tipo === 'DIA') {
-        return total + (Number(d.horas_dia) || 0);
-      }
-
-      // 2. Tipo MES
+    const lista = servicio.desagregadosCompleto || [];
+    return lista.reduce((total: number, d: any) => {
       if (servicio.tipo === 'MES') {
-        if (d.horas_detalle) {
-          const sumaDetalle = d.horas_detalle.split('/').reduce((sum: number, rango: string) => {
-            const partes = rango.split('|');
-            return sum + (parseFloat(partes[2]) || 0);
-          }, 0);
-
-          if (sumaDetalle > 0) return total + sumaDetalle;
-        }
-        return total + (Number(d.horas_dia) || 0);
+        const detalle = d.horas_detalle
+          ? String(d.horas_detalle).split('/').reduce((s: number, r: string) => s + (parseFloat(r.split('|')[2]) || 0), 0)
+          : 0;
+        return total + (detalle > 0 ? detalle : (Number(d.horas_dia) || 0));
       }
-
-      // 3. Tipo GLOBAL: Si tiene costo_dia, sumamos el costo acumulado directamente
-      if (servicio.tipo === 'GLOBAL') {
-        if (Number(d.costo_dia) > 0) {
-          return total + Number(d.costo_dia);
-        }
-        // Fallback a suma de horas_detalle si no hay costo_dia definido
-        if (d.horas_detalle) {
-          const sumaDetalle = d.horas_detalle.split('/').reduce((sum: number, rango: string) => {
-            const partes = rango.split('|');
-            return sum + (parseFloat(partes[2]) || 0);
-          }, 0);
-          if (sumaDetalle > 0) return total + sumaDetalle;
-        }
-        return total + (Number(d.horas_dia) || 0);
-      }
-
-      return total;
+      // H-M, DIA y GLOBAL: horas_dia (en GLOBAL = suma de cantidades del día)
+      return total + (Number(d.horas_dia) || 0);
     }, 0);
-
-    return suma > 0 ? suma : tiempoOriginal;
   }
 
   limpiarVariables() {
@@ -367,51 +327,20 @@ export class SubcontratosComponent implements OnInit {
 
   procesarCantidadAcumulada(data) {
     return data.map(actividad => {
-      // Calcular el total acumulado de todos los servicios de esta actividad
-      const totalActividad = actividad.servicios?.reduce((totalServicios, servicio) => {
-        const sumaServicio = servicio.desagregadosCompleto?.reduce((total, d) => {
-          if (servicio.tipo === 'H-M' || servicio.tipo === 'DIA') {
-            return total + ((d.horas_dia * servicio.precio_unitario) || 0);
-          }
-          if (servicio.tipo === 'MES' || servicio.tipo === 'GLOBAL') {
-            const suma = d.horas_detalle?.split('/').reduce((sum, rango) => {
-              const partes = rango.split('|');
-              return sum + ((parseFloat(partes[2]) * servicio.precio_unitario) || 0);
-            }, 0) || 0;
-            return total + suma;
-          }
-          return total;
-        }, 0) || 0;
-        return totalServicios + sumaServicio;
-      }, 0) || 0;
+      const servicios = actividad.servicios || [];
+      const totalActividad = servicios
+        .filter(s => s.index_elemento !== 0)
+        .reduce((t, s) => t + (Number(s.total_registrado) || 0), 0);
 
-      // Calcular saldo y porcentaje
       const saldo = actividad.parcial - totalActividad;
-      const porcentaje = actividad.parcial !== 0
-        ? ((actividad.parcial - totalActividad) / actividad.parcial) * 100
-        : 0;
+      const porcentaje = actividad.parcial !== 0 ? (saldo / actividad.parcial) * 100 : 0;
 
       return {
         ...actividad,
         presupuestoEjecutado: totalActividad,
-        saldo: saldo,
-        porcentaje: porcentaje,  // Esto mostrará negativo cuando saldo es negativo
-        servicios: actividad.servicios?.map(servicio => ({
-          ...servicio,
-          presupuestoEjecutado: servicio.desagregadosCompleto?.reduce((total, d) => {
-            if (servicio.tipo === 'H-M' || servicio.tipo === 'DIA') {
-              return total + (d.horas_dia || 0);
-            }
-            if (servicio.tipo === 'MES' || servicio.tipo === 'GLOBAL') {
-              const suma = d.horas_detalle?.split('/').reduce((sum, rango) => {
-                const partes = rango.split('|');
-                return sum + (parseFloat(partes[2]) || 0);
-              }, 0) || 0;
-              return total + suma;
-            }
-            return total;
-          }, 0) || 0
-        })) || []
+        saldo,
+        porcentaje,
+        servicios: servicios.map(s => ({ ...s, presupuestoEjecutado: Number(s.total_registrado) || 0 }))
       };
     });
   }
@@ -634,84 +563,179 @@ export class SubcontratosComponent implements OnInit {
   }
 
   abrirModalSubcontrato() {
-    this.formSubcontratoCabecera.reset()
-    this.modalSubContratoCabecera.show()
+    this.formSubcontratoCabecera.reset();
+    this.crearSubcontratosAutomatico = false;   // <-- AÑADIR
+    this.modalSubContratoCabecera.show();
   }
 
   cerrarModalSubcontrato() {
     this.modalSubContratoCabecera.hide()
   }
 
+  // async agregarSubcontrato() {
+  //   try {
+  //     if (this.formSubcontratoCabecera.invalid) {
+  //       this.formSubcontratoCabecera.markAllAsTouched()
+  //       this.toaster.error(
+  //         'Formulario incompleto',
+  //         'Error',
+  //         {
+  //           closeButton: false,
+  //           positionClass: 'toast-bottom-right',
+  //           timeOut: 4000,
+  //         }
+  //       );
+  //       return
+  //     }
+  //     this.mostrar_carga_todo = true
+  //     const gruposExistentes = this.tablaSubcontratos.filter(ele => ele.index_elemento == 0)
+  //     const elementoMayorIndex = gruposExistentes.reduce((max, ele) =>
+  //       ele.index_grupo > max.index_grupo ? ele : max
+  //       , gruposExistentes[0]);
+  //     const filaRegAct = this.tablaRegActividades[this.filSelRegAct]
+  //     const subcontrato: subcontrato = {
+  //       cantidad: null,
+  //       descripcion: this.descripcion_subcontrato.value,
+  //       id_grupo: filaRegAct.idgrupo,
+  //       fecha_solicitud: null,
+  //       id_registro: filaRegAct.id_registro,
+  //       index_grupo: elementoMayorIndex?.index_grupo ? (elementoMayorIndex.index_grupo + 1) : 1,
+  //       estado: null,
+  //       item: null,
+  //       parcial: 0,
+  //       // placa: null,
+  //       precio_unitario: null,
+  //       unidad: null,
+  //       id_subcontrato: null,
+  //       id_fila: filaRegAct.idfila,
+  //       ind_rep: null,
+  //       index_elemento: 0,
+  //       id_proyecto: this.id_proyecto,
+  //       tipo: null,
+  //       tipo_registro: null,
+  //       nroprov: null,
+  //       tiempo_registrado: 0,
+  //       valorGlobal: null,
+  //       desagregadosCompleto: [],
+  //       total_registrado: 0,
+  //     }
+  //     const subcontratosArray = [subcontrato];
+  //     const idsInsertados = await this.subcontratosService.guardarSubcontrato(subcontratosArray)
+  //     if (idsInsertados && idsInsertados.length > 0) {
+  //       subcontratosArray.forEach((serv, index) => {
+  //         if (index < idsInsertados.length) {
+  //           serv.id_subcontrato = idsInsertados[index];
+  //         }
+  //       });
+  //       this.tablaSubcontratosCompleto = this.tablaSubcontratosCompleto.concat(subcontratosArray)
+  //       const row = this.tablaRegActividades[this.filSelRegAct]
+  //       const i = this.filSelRegAct
+  //       this.filSelRegAct = null
+  //       await this.selTablaRegAct(row, i)
+  //       this.modalSubContratoCabecera.hide();
+  //     } else {
+  //       SwalService.error('No se pudieron guardar los servicios');
+  //     }
+
+  //     this.mostrar_carga_todo = false
+  //   } catch (error) {
+  //     this.mostrar_carga_todo = false
+  //     SwalService.error()
+  //     console.log(error)
+  //   }
+  // }
+
   async agregarSubcontrato() {
     try {
       if (this.formSubcontratoCabecera.invalid) {
-        this.formSubcontratoCabecera.markAllAsTouched()
-        this.toaster.error(
-          'Formulario incompleto',
-          'Error',
-          {
-            closeButton: false,
-            positionClass: 'toast-bottom-right',
-            timeOut: 4000,
-          }
-        );
-        return
+        this.formSubcontratoCabecera.markAllAsTouched();
+        this.toaster.error('Formulario incompleto', 'Error', { closeButton: false, positionClass: 'toast-bottom-right', timeOut: 4000 });
+        return;
       }
-      this.mostrar_carga_todo = true
-      const gruposExistentes = this.tablaSubcontratos.filter(ele => ele.index_elemento == 0)
-      const elementoMayorIndex = gruposExistentes.reduce((max, ele) =>
-        ele.index_grupo > max.index_grupo ? ele : max
-        , gruposExistentes[0]);
-      const filaRegAct = this.tablaRegActividades[this.filSelRegAct]
-      const subcontrato: subcontrato = {
-        cantidad: null,
-        descripcion: this.descripcion_subcontrato.value,
-        id_grupo: filaRegAct.idgrupo,
-        fecha_solicitud: null,
-        id_registro: filaRegAct.id_registro,
-        index_grupo: elementoMayorIndex?.index_grupo ? (elementoMayorIndex.index_grupo + 1) : 1,
-        estado: null,
-        item: null,
-        parcial: 0,
-        // placa: null,
-        precio_unitario: null,
-        unidad: null,
-        id_subcontrato: null,
-        id_fila: filaRegAct.idfila,
-        ind_rep: null,
-        index_elemento: 0,
-        id_proyecto: this.id_proyecto,
-        tipo: null,
-        tipo_registro: null,
-        nroprov: null,
-        tiempo_registrado: 0,
-        valorGlobal: null,
-        desagregadosCompleto: [],
-        total_registrado: 0,
-      }
-      const subcontratosArray = [subcontrato];
-      const idsInsertados = await this.subcontratosService.guardarSubcontrato(subcontratosArray)
-      if (idsInsertados && idsInsertados.length > 0) {
-        subcontratosArray.forEach((serv, index) => {
-          if (index < idsInsertados.length) {
-            serv.id_subcontrato = idsInsertados[index];
-          }
-        });
-        this.tablaSubcontratosCompleto = this.tablaSubcontratosCompleto.concat(subcontratosArray)
-        const row = this.tablaRegActividades[this.filSelRegAct]
-        const i = this.filSelRegAct
-        this.filSelRegAct = null
-        await this.selTablaRegAct(row, i)
-        this.modalSubContratoCabecera.hide();
-      } else {
-        SwalService.error('No se pudieron guardar los servicios');
+      this.mostrar_carga_todo = true;
+      const filaRegAct = this.tablaRegActividades[this.filSelRegAct];
+
+      const gruposExistentes = this.tablaSubcontratos.filter(ele => ele.index_elemento == 0);
+      const mayor = gruposExistentes.length
+        ? gruposExistentes.reduce((max, ele) => (ele.index_grupo > max.index_grupo ? ele : max), gruposExistentes[0])
+        : null;
+      const nuevoIndexGrupo = mayor?.index_grupo ? (mayor.index_grupo + 1) : 1;
+
+      const cabecera: subcontrato = {
+        cantidad: null, descripcion: this.descripcion_subcontrato.value, id_grupo: filaRegAct.idgrupo,
+        fecha_solicitud: null, id_registro: filaRegAct.id_registro, index_grupo: nuevoIndexGrupo,
+        estado: null, item: null, parcial: 0, precio_unitario: null, unidad: null, id_subcontrato: null,
+        id_fila: filaRegAct.idfila, ind_rep: null, index_elemento: 0, id_proyecto: this.id_proyecto,
+        tipo: null, tipo_registro: null, nroprov: null, tiempo_registrado: 0, valorGlobal: null,
+        desagregadosCompleto: [], total_registrado: 0
+      };
+
+      const auto: subcontrato[] = [];
+      if (this.crearSubcontratosAutomatico) {
+        const requerimientos = this.reqCompletos.filter(ele => Number(ele.idgrupo) === Number(filaRegAct.idgrupo));
+        let orden = 1;
+
+        for (const req of requerimientos) {
+          const requerida = Number(req.cantidad) || 0;
+          const hermanos = this.obtenerHermanosTabla(req.idfila, req.indrep, filaRegAct.idgrupo)
+            .filter(e => Number(e.id_registro) === Number(filaRegAct.id_registro));
+          const yaCreada = hermanos.reduce((s, e) => s + (Number(e.cantidad) || 0), 0);
+          const saldo = requerida - yaCreada;
+          if (saldo <= 0) continue;
+
+          const precio = this.obtenerPrecioRequerimiento(req, filaRegAct.nroprov);
+          // hereda de hermanos; si no hay, deduce por unidad (HM/DIA/MES) o GLOBAL
+          const tipo = this.tipoInicialRequerimiento(req.idfila, req.indrep, req.unidad, filaRegAct.idgrupo);
+          const tipoRegistro = hermanos[0]?.tipo_registro || 'ALQUILADO';
+
+          auto.push({
+            cantidad: saldo, descripcion: req.descripcion, id_grupo: filaRegAct.idgrupo, fecha_solicitud: null,
+            id_registro: filaRegAct.id_registro, index_grupo: nuevoIndexGrupo, estado: 1,
+            item: 'E-' + req.idfila + (Number(req.indrep) > 0 ? '-' + req.indrep : ''),
+            parcial: saldo * precio, precio_unitario: precio, unidad: req.unidad, id_subcontrato: null,
+            id_fila: req.idfila, ind_rep: req.indrep, index_elemento: orden++, id_proyecto: this.id_proyecto,
+            tipo, tipo_registro: tipoRegistro, nroprov: filaRegAct.nroprov, tiempo_registrado: 0,
+            valorGlobal: null, desagregadosCompleto: [], total_registrado: 0
+          });
+        }
+
+        if (auto.length === 0) {
+          this.toaster.warning(
+            'No se puede crear el subcontrato. Todos los requerimientos de este grupo ya alcanzaron su cantidad máxima.',
+            'Tope Alcanzado', { positionClass: 'toast-bottom-right', timeOut: 5000 });
+          this.mostrar_carga_todo = false;
+          return;
+        }
       }
 
-      this.mostrar_carga_todo = false
+      const subcontratosArray = [cabecera, ...auto];
+      const idsInsertados = await this.subcontratosService.guardarSubcontrato(subcontratosArray);
+      if (!idsInsertados || !idsInsertados.length) {
+        SwalService.error('No se pudieron guardar los subcontratos');
+        this.mostrar_carga_todo = false;
+        return;
+      }
+      subcontratosArray.forEach((serv, index) => {
+        if (index < idsInsertados.length) serv.id_subcontrato = idsInsertados[index];
+      });
+      this.tablaSubcontratosCompleto = this.tablaSubcontratosCompleto.concat(subcontratosArray);
+
+      const row = this.tablaRegActividades[this.filSelRegAct];
+      const i = this.filSelRegAct;
+      this.filSelRegAct = null;
+      await this.selTablaRegAct(row, i);
+      await this.calcularTotales();
+
+      this.modalSubContratoCabecera.hide();
+      this.crearSubcontratosAutomatico = false;
+      this.toaster.success(
+        auto.length ? `Subcontrato creado con ${auto.length} registro(s) automático(s)` : 'Se guardó correctamente',
+        'Éxito', { positionClass: 'toast-bottom-right', timeOut: 3000 });
+      this.mostrar_carga_todo = false;
     } catch (error) {
-      this.mostrar_carga_todo = false
-      SwalService.error()
-      console.log(error)
+      this.mostrar_carga_todo = false;
+      SwalService.error();
+      console.log(error);
     }
   }
 
@@ -729,67 +753,114 @@ export class SubcontratosComponent implements OnInit {
     return total
   }
 
-  abrirModalSubcontratos(row?: subcontrato) {
+  abrirModalSubcontratos(row?: subcontrato, esEdicion: boolean = false) {
     this.actualizarSubcontratos = false;
     this.subcontratos.clear();
-
+    this.subcontratosSincronizadosGlobal = [];
     this.fila_requerimiento.reset('');
     this.formSubcontratos.markAsPristine();
     this.formSubcontratos.markAsUntouched();
-    this.formSubcontratos.updateValueAndValidity();
     this.tablaSubcontratosAgregar = [];
     this.idSubcontratosEliminar = [];
+    this.cargarTodosLosSaldos = false;
+    this.indexGrupoParaAgregar = null;
+
+    this.requerimientosDisponibles = this.construirRequerimientosDisponibles();
 
     if (row) {
-      this.actualizarSubcontratos = true;
-      const elementosGrupo = this.tablaSubcontratos.filter(
-        ele => ele.index_grupo == row.index_grupo && ele.index_elemento !== 0
-      );
-
-      for (const requerimiento of elementosGrupo) {
-        const fecha_solicitud = requerimiento.fecha_solicitud
-          ? requerimiento.fecha_solicitud.split('T')[0]
-          : null;
-        const form = this.fb.group({
-          item: ['E-' + requerimiento.id_fila],
-          descripcion: [requerimiento?.descripcion || '', Validators.required],
-          fecha_solicitud: [fecha_solicitud],
-          unidad: [requerimiento.unidad, [Validators.required]],
-          cantidad: [requerimiento.cantidad, [Validators.required]],
-          precio_unitario: [requerimiento.precio_unitario, [Validators.required]],
-          parcial: [requerimiento.cantidad * requerimiento.precio_unitario],
-          estado: [requerimiento?.estado],
-          index_grupo: [requerimiento?.index_grupo],
-          id_grupo: [requerimiento?.id_grupo],
-          id_subcontrato: [requerimiento?.id_subcontrato],
-          id_registro: [requerimiento.id_registro],
-          id_fila: [requerimiento?.id_fila],
-          ind_rep: [requerimiento?.ind_rep],
-          index_elemento: [requerimiento?.index_elemento],
-          id_proyecto: [requerimiento?.id_proyecto],
-          tipo_registro: [requerimiento?.tipo_registro],
-          tipo: [{
-            value: requerimiento?.tipo,
-            disabled: requerimiento?.desagregadosCompleto?.length > 0
-          }],
-          nroprov: [requerimiento?.nroprov],
-          desagregadosCompleto: [requerimiento?.desagregadosCompleto],
-          tiempo_registrado: [requerimiento?.tiempo_registrado],
-          total_registrado: [requerimiento?.total_registrado]
-        });
-
-
-        this.subcontratos.push(form);
+      if (row.index_elemento === 0) {
+        this.indexGrupoParaAgregar = row.index_grupo;
+        if (esEdicion) {
+          this.actualizarSubcontratos = true;
+        }
+      } else {
+        this.actualizarSubcontratos = true;
       }
-    } else {
-      this.actualizarSubcontratos = false;
+
+      if (this.actualizarSubcontratos) {
+        const elementosGrupo = this.tablaSubcontratos.filter(
+          ele => ele.index_grupo == row.index_grupo && ele.index_elemento !== 0
+        );
+
+        for (const req of elementosGrupo) {
+          const fecha_solicitud = req.fecha_solicitud ? req.fecha_solicitud.split('T')[0] : null;
+          const tipo = this.obtenerHermanosTabla(req.id_fila, req.ind_rep)[0]?.tipo || req.tipo;
+          const bloquear = this.itemTieneDesagregados(req.id_fila, req.ind_rep);
+
+          // 🟢 1. Calculamos el tope real para este requerimiento
+          const reqOriginal = this.reqCompletos.find(
+            r => Number(r.idfila) === Number(req.id_fila) && Number(r.indrep) === Number(req.ind_rep)
+          );
+          const requeridaTotal = Number(reqOriginal?.cantidad) || Number(req.cantidad) || 0;
+
+          // 🟢 2. Buscamos cuánto se ha usado en OTROS subcontratos (excluyendo este que estamos editando)
+          const hermanos = this.obtenerHermanosTabla(req.id_fila, req.ind_rep, req.id_grupo)
+            .filter(e => Number(e.id_registro) === Number(req.id_registro) && Number(e.id_subcontrato) !== Number(req.id_subcontrato));
+
+          const cantidadOtros = hermanos.reduce((s, e) => s + (Number(e.cantidad) || 0), 0);
+
+          // 🟢 3. El máximo permitido es el total requerido menos lo usado en otros
+          const maxCantidad = requeridaTotal - cantidadOtros;
+
+          const form = this.fb.group({
+            item: ['E-' + req.id_fila + (Number(req.ind_rep) > 0 ? '-' + req.ind_rep : '')],
+            descripcion: [req?.descripcion || '', Validators.required],
+            fecha_solicitud: [fecha_solicitud],
+            unidad: [req.unidad, [Validators.required]],
+            cantidad: [req.cantidad, [Validators.required, Validators.min(0.00001)]],
+            precio_unitario: [req.precio_unitario, [Validators.required]],
+            parcial: [req.cantidad * req.precio_unitario],
+            estado: [req?.estado],
+            index_grupo: [req?.index_grupo],
+            id_grupo: [req?.id_grupo],
+            id_subcontrato: [req?.id_subcontrato],
+            id_registro: [req.id_registro],
+            id_fila: [req?.id_fila],
+            ind_rep: [req?.ind_rep],
+            index_elemento: [req?.index_elemento],
+            id_proyecto: [req?.id_proyecto],
+            tipo_registro: [req?.tipo_registro],
+            tipo: [{ value: tipo, disabled: bloquear }],
+            nroprov: [req?.nroprov],
+            desagregadosCompleto: [req?.desagregadosCompleto],
+            tiempo_registrado: [req?.tiempo_registrado],
+            total_registrado: [req?.total_registrado]
+          });
+
+          // 🟢 4. AQUÍ APLICAMOS EL VALIDADOR DE TOPE
+          this.aplicarValidadorTope(form, maxCantidad);
+
+          this.subcontratos.push(form);
+          this.escucharCambioTipo(form);
+
+        }
+        this.revalidarTopes()
+      }
+    }
+    this.modalSubContrato.show();
+  }
+
+  tipoDebeBloquearse(requerimiento: any): boolean {
+    // 1) El subcontrato actual ya tiene registros propios -> bloquear
+    if (requerimiento?.desagregadosCompleto?.length > 0 || Number(requerimiento?.tiempo_registrado) > 0) {
+      return true;
     }
 
-    this.modalSubContrato.show();
+    // 2) Buscar a TODOS los hermanos (mismo id_fila e ind_rep) en toda la tabla general
+    //    Si CUALQUIERA de ellos tiene registros -> bloquear
+    const hermanosConRegistros = this.tablaSubcontratosCompleto.filter(ele =>
+      Number(ele.id_fila) === Number(requerimiento?.id_fila) &&
+      Number(ele.ind_rep) === Number(requerimiento?.ind_rep) &&
+      Number(ele.id_subcontrato) !== Number(requerimiento?.id_subcontrato) &&
+      (ele.desagregadosCompleto?.length > 0 || Number(ele.tiempo_registrado) > 0)
+    );
+
+    return hermanosConRegistros.length > 0;
   }
 
   cerrarModalEquipo() {
     this.modalSubContrato.hide()
+    this.subcontratosSincronizadosGlobal = [];
   }
 
   // Verifica si un requerimiento ya fue registrado/agregado como GLOBAL
@@ -817,68 +888,108 @@ export class SubcontratosComponent implements OnInit {
     this.filSelSubc = i
   }
 
+
   agregarFila() {
-    const indexReq = this.formSubcontratos.get('fila_requerimiento')?.value;
-    if (indexReq === null || indexReq === undefined || indexReq === '') return;
+    const idx = this.formSubcontratos.get('fila_requerimiento')?.value;
+    if (idx === '' || idx === null) return;
+    const req = this.requerimientosDisponibles.find(r => r.indexOriginal == idx);
+    if (!req) return;
 
-    const requerimiento = this.tablaRequerimientos[indexReq];
-    const idFila = requerimiento?.idfila;
-
-    // BLOQUEO: Si el requerimiento ya existe como GLOBAL, no permite agregar más filas
-    if (this.requerimientoEsGlobal(idFila)) {
-      this.toaster.warning(
-        'Este requerimiento ya fue registrado como GLOBAL y no admite más partidas/registros.',
-        'Requerimiento Bloqueado'
-      );
+    const yaEnTabla = this.subcontratos.controls.some(
+      c => c.get('id_fila')?.value == req.idfila && c.get('ind_rep')?.value == req.indrep
+    );
+    if (yaEnTabla) {
+      this.toaster.warning('Este requerimiento ya está en la lista', 'Aviso', {
+        positionClass: 'toast-bottom-right', timeOut: 3000
+      });
       return;
     }
 
-    const nuevaFila = this.crearFilaServicio();
-    this.subcontratos.push(nuevaFila);
+    const filaRegAct = this.tablaRegActividades[this.filSelRegAct];
+    const hermanos = this.obtenerHermanosTabla(req.idfila, req.indrep, filaRegAct.idgrupo)
+      .filter(e => Number(e.id_registro) === Number(filaRegAct.id_registro));
+    const yaCreada = hermanos.reduce((s, e) => s + (Number(e.cantidad) || 0), 0);
+    const saldo = (Number(req.cantidad) || 0) - yaCreada;
+    if (saldo <= 0) {
+      this.toaster.warning('Este requerimiento ya alcanzó su tope', 'Aviso', {
+        positionClass: 'toast-bottom-right', timeOut: 3000
+      });
+      return;
+    }
+
+    const precio = this.obtenerPrecioRequerimiento(req, filaRegAct.nroprov);
+    const tipo = this.tipoInicialRequerimiento(req.idfila, req.indrep, req.unidad, filaRegAct.idgrupo);
+    const tipoRegistro = hermanos[0]?.tipo_registro || 'ALQUILADO';
+
+    const form = this.fb.group({
+      id_subcontrato: [null],
+      item: ['E-' + req.idfila + (Number(req.indrep) > 0 ? '-' + req.indrep : '')],
+      descripcion: [req.descripcion, Validators.required],
+      unidad: [req.unidad, Validators.required],
+      cantidad: [saldo, [Validators.required, Validators.min(0.00001)]],
+      precio_unitario: [precio],
+      parcial: [saldo * precio],
+      total_registrado: [0],
+      tiempo_registrado: [0],
+      tipo_registro: [tipoRegistro],
+      tipo: [tipo],
+      estado: [1],
+      id_fila: [req.idfila],
+      ind_rep: [req.indrep],
+      indexOriginal: [req.idfila],
+      maxCantidad: [saldo]
+    });
+
+    this.aplicarValidadorTope(form, saldo);
+    this.subcontratos.push(form);
+    this.revalidarTopes()
+    this.formSubcontratos.get('fila_requerimiento')?.setValue('');
+    this.tablaSubcontratosAgregar = [...this.subcontratos.controls];
   }
 
   crearFilaServicio(): FormGroup {
     const requerimiento = this.tablaRequerimientos[this.fila_requerimiento.value];
     const regAct = this.tablaRegActividades[this.filSelRegAct];
+    const idFila = requerimiento?.idfila;
+    const indRep = requerimiento?.indrep;
 
-    const cantInicial = requerimiento?.cantidad ?? 0;
-    const precioInicial = requerimiento?.precio ?? 0;
-    const parcialInicial = cantInicial * precioInicial;
+    const saldo = this.saldoRequerimiento(requerimiento);       // por defecto el saldo restante
+    const precio = Number(requerimiento?.precio) || 0;
+    const hermanosTabla = this.obtenerHermanosTabla(idFila, indRep, regAct?.idgrupo);
+    const tipo = this.tipoInicialRequerimiento(idFila, indRep, requerimiento?.unidad, regAct?.idgrupo);
+    const bloquear = hermanosTabla.length > 0 || this.itemTieneDesagregados(idFila, indRep);
+    const tipoRegistro = hermanosTabla[0]?.tipo_registro || 'ALQUILADO';
 
     const form = this.fb.group({
-      item: ['E-' + requerimiento?.idfila],
+      item: ['E-' + idFila + (Number(indRep) > 0 ? '-' + indRep : '')],
       descripcion: [requerimiento?.descripcion || '', Validators.required],
       placa: [''],
       fecha_solicitud: [requerimiento?.fecha_sol],
       unidad: [requerimiento?.unidad],
-      cantidad: [cantInicial, [Validators.required]],
-      precio_unitario: [precioInicial, [Validators.required]],
-      parcial: [parcialInicial, [Validators.required]],
+      cantidad: [saldo, [Validators.required, Validators.min(0.00001)]],
+      precio_unitario: [precio, [Validators.required]],
+      parcial: [saldo * precio, [Validators.required]],
       estado: [1],
       index_grupo: [0],
       id_grupo: [0],
       id_subcontrato: [null],
       id_registro: [requerimiento?.id_registro],
-      id_fila: [requerimiento?.idfila],
-      ind_rep: [requerimiento?.indrep],
+      id_fila: [idFila],
+      ind_rep: [indRep],
       index_elemento: [this.subcontratos.length],
       id_proyecto: [this.id_proyecto],
-      tipo_registro: ['ALQUILADO'],
-      tipo: [{
-        value: 'H-M',
-        disabled: false
-      }],
+      tipo_registro: [tipoRegistro],
+      tipo: [{ value: tipo, disabled: bloquear }],
       nroprov: [regAct?.nroprov],
       desagregadosCompleto: [[]],
       tiempo_registrado: [0],
-      // NACE DESHABILITADO para que en el HTML se renderice directamente como texto plano (span)
       total_registrado: [{ value: 0, disabled: true }]
     });
 
-    // Activar el escuchador para cambios de tipo (GLOBAL, H-M, etc.)
-    // this.escucharCambioTipo(form);
+    this.escucharCambioTipo(form);
     return form;
   }
+
 
   eliminarFilaModal(index: number) {
     // 1. Obtenemos el grupo actual del FormArray
@@ -939,119 +1050,255 @@ export class SubcontratosComponent implements OnInit {
     }
   }
 
+  // async agregarEquipo() {
+  //   try {
+  //     if (this.formSubcontratos.invalid || !this.subcontratos.value?.length) {
+  //       this.formSubcontratos.markAllAsTouched();
+  //       this.toaster.error(
+  //         'Formulario incompleto',
+  //         'Error',
+  //         {
+  //           closeButton: false,
+  //           positionClass: 'toast-bottom-right',
+  //           timeOut: 4000,
+  //         }
+  //       );
+  //       return;
+  //     }
+
+  //     this.mostrar_carga_todo = true;
+  //     const filaServicio = this.tablaSubcontratos[this.filSelSubc];
+
+  //     const filtrados = this.tablaSubcontratos.filter(
+  //       ele => ele.index_grupo == filaServicio.index_grupo && ele.index_elemento !== 0
+  //     );
+  //     const filaRegAct = this.tablaRegActividades[this.filSelRegAct];
+
+  //     let serviciosArray = [];
+  //     let i = filtrados.length + 1;
+
+  //     for (const element of this.subcontratos.getRawValue()) {
+
+  //       // Si es GLOBAL y por algún motivo el total_registrado venía en 0, 
+  //       // aseguramos que tome el valor de 'parcial' o la multiplicación de cantidad * precio
+  //       const totalRegistradoCalculado = element.tipo === 'GLOBAL'
+  //         ? (element.total_registrado || (element.precio_unitario * element.cantidad))
+  //         : (element.total_registrado || 0);
+
+  //       const equipo: subcontrato = {
+  //         cantidad: this.formService.redondeo(element.cantidad, 5),
+  //         descripcion: element.descripcion,
+  //         id_grupo: filaRegAct.idgrupo,
+  //         fecha_solicitud: element.fecha_solicitud,
+  //         id_registro: element.id_registro,
+  //         id_fila: element.id_fila,
+  //         ind_rep: element.ind_rep,
+  //         index_grupo: filaServicio.index_grupo,
+  //         estado: 1,
+  //         item: element.item,
+  //         parcial: element.precio_unitario * element.cantidad,
+  //         // placa: element.placa,
+  //         precio_unitario: this.formService.redondeo(element.precio_unitario, 5),
+  //         unidad: element.unidad,
+  //         id_subcontrato: null,
+  //         index_elemento: i,
+  //         id_proyecto: this.id_proyecto,
+  //         tipo: element.tipo,
+  //         tipo_registro: element.tipo_registro,
+  //         nroprov: element.nroprov,
+
+  //         // FIX: Mantenemos los valores que vienen del FormArray en lugar de forzar 0
+  //         tiempo_registrado: element.tiempo_registrado ?? 0,
+  //         valorGlobal: element.valorGlobal ?? null,
+  //         desagregadosCompleto: element.desagregadosCompleto ?? [],
+  //         total_registrado: totalRegistradoCalculado
+  //       };
+
+  //       serviciosArray.push(equipo);
+  //       i++;
+  //     }
+  //     const idsInsertados = await this.subcontratosService.guardarSubcontrato(serviciosArray);
+
+  //     if (idsInsertados && idsInsertados.length > 0) {
+  //       serviciosArray.forEach((serv, index) => {
+  //         if (index < idsInsertados.length) {
+  //           serv.id_subcontrato = idsInsertados[index];
+  //         }
+  //       });
+
+  //       this.tablaSubcontratosCompleto = this.tablaSubcontratosCompleto.concat(serviciosArray);
+  //       const row = this.tablaRegActividades[this.filSelRegAct];
+  //       const indexAct = this.filSelRegAct;
+  //       this.filSelRegAct = null;
+
+  //       await this.selTablaRegAct(row, indexAct);
+  //       this.modalSubContrato.hide();
+  //       this.toaster.success('Se guardó correctamente', 'Éxito');
+  //     } else {
+  //       SwalService.error('No se pudieron guardar los servicios');
+  //     }
+
+  //     this.mostrar_carga_todo = false;
+  //   } catch (error) {
+  //     this.mostrar_carga_todo = false;
+  //     SwalService.error();
+  //     console.error(error);
+  //   }
+  // }
   async agregarEquipo() {
     try {
-      if (this.formSubcontratos.invalid || !this.subcontratos.value?.length) {
-        this.formSubcontratos.markAllAsTouched();
-        this.toaster.error(
-          'Formulario incompleto',
-          'Error',
-          {
-            closeButton: false,
-            positionClass: 'toast-bottom-right',
-            timeOut: 4000,
-          }
-        );
+      // 1. Validaciones iniciales
+      if (this.subcontratos.length === 0) {
+        this.toaster.warning('Agregue al menos un subcontrato', 'Aviso', { positionClass: 'toast-bottom-right', timeOut: 3000 });
+        return;
+      }
+      this.subcontratos.markAllAsTouched();
+      if (this.subcontratos.invalid) {
+        this.toaster.error('Formulario incompleto', 'Error', { positionClass: 'toast-bottom-right', timeOut: 4000 });
         return;
       }
 
-      this.mostrar_carga_todo = true;
-      const filaServicio = this.tablaSubcontratos[this.filSelSubc];
-
-      const filtrados = this.tablaSubcontratos.filter(
-        ele => ele.index_grupo == filaServicio.index_grupo && ele.index_elemento !== 0
-      );
       const filaRegAct = this.tablaRegActividades[this.filSelRegAct];
+      if (!filaRegAct) return;
 
-      let serviciosArray = [];
-      let i = filtrados.length + 1;
+      this.mostrar_carga_todo = true;
 
-      for (const element of this.subcontratos.getRawValue()) {
+      let nuevoIndexGrupo = this.indexGrupoParaAgregar;
+      let requiereCabecera = false;
 
-        // Si es GLOBAL y por algún motivo el total_registrado venía en 0, 
-        // aseguramos que tome el valor de 'parcial' o la multiplicación de cantidad * precio
-        const totalRegistradoCalculado = element.tipo === 'GLOBAL'
-          ? (element.total_registrado || (element.precio_unitario * element.cantidad))
-          : (element.total_registrado || 0);
+      // 2. Si no estamos agregando a un grupo existente, calculamos un nuevo index_grupo
+      if (!nuevoIndexGrupo) {
+        const gruposExistentes = this.tablaSubcontratos.filter(ele => ele.index_elemento == 0);
+        const mayor = gruposExistentes.length
+          ? gruposExistentes.reduce((max, ele) => (ele.index_grupo > max.index_grupo ? ele : max), gruposExistentes[0])
+          : null;
+        nuevoIndexGrupo = mayor?.index_grupo ? mayor.index_grupo + 1 : 1;
+        requiereCabecera = true;
+      }
 
-        const equipo: subcontrato = {
-          cantidad: this.formService.redondeo(element.cantidad, 5),
-          descripcion: element.descripcion,
+      // 3. Calcular el siguiente index_elemento para ese grupo
+      let orden = 1;
+      if (!requiereCabecera) {
+        // Buscamos todos los elementos del grupo al que vamos a agregar
+        const elementosGrupo = this.tablaSubcontratosCompleto.filter(e =>
+          Number(e.index_grupo) === Number(nuevoIndexGrupo) &&
+          Number(e.id_grupo) === Number(filaRegAct.idgrupo)
+        );
+        if (elementosGrupo.length > 0) {
+          // Tomamos el mayor index_elemento y le sumamos 1
+          orden = Math.max(...elementosGrupo.map(e => Number(e.index_elemento) || 0)) + 1;
+        }
+      }
+
+      const auto: subcontrato[] = [];
+
+      // 4. Recorremos el FormArray con los requerimientos seleccionados
+      for (const ctrl of this.subcontratos.controls) {
+        const v = ctrl.getRawValue();
+        const cant = Number(v.cantidad) || 0;
+        const pu = Number(v.precio_unitario) || 0;
+        const parcial = cant * pu;
+
+        auto.push({
+          cantidad: cant,
+          descripcion: v.descripcion,
           id_grupo: filaRegAct.idgrupo,
-          fecha_solicitud: element.fecha_solicitud,
-          id_registro: element.id_registro,
-          id_fila: element.id_fila,
-          ind_rep: element.ind_rep,
-          index_grupo: filaServicio.index_grupo,
+          fecha_solicitud: null,
+          id_registro: filaRegAct.id_registro,
+          index_grupo: nuevoIndexGrupo,
           estado: 1,
-          item: element.item,
-          parcial: element.precio_unitario * element.cantidad,
-          // placa: element.placa,
-          precio_unitario: this.formService.redondeo(element.precio_unitario, 5),
-          unidad: element.unidad,
+          item: v.item,
+          parcial: parcial,
+          precio_unitario: pu,
+          unidad: v.unidad,
           id_subcontrato: null,
-          index_elemento: i,
+          id_fila: v.id_fila,
+          ind_rep: Number(v.ind_rep) || 0,
+          index_elemento: orden++,
           id_proyecto: this.id_proyecto,
-          tipo: element.tipo,
-          tipo_registro: element.tipo_registro,
-          nroprov: element.nroprov,
-
-          // FIX: Mantenemos los valores que vienen del FormArray en lugar de forzar 0
-          tiempo_registrado: element.tiempo_registrado ?? 0,
-          valorGlobal: element.valorGlobal ?? null,
-          desagregadosCompleto: element.desagregadosCompleto ?? [],
-          total_registrado: totalRegistradoCalculado
-        };
-
-        serviciosArray.push(equipo);
-        i++;
-      }
-      const idsInsertados = await this.subcontratosService.guardarSubcontrato(serviciosArray);
-
-      if (idsInsertados && idsInsertados.length > 0) {
-        serviciosArray.forEach((serv, index) => {
-          if (index < idsInsertados.length) {
-            serv.id_subcontrato = idsInsertados[index];
-          }
+          tipo: v.tipo,
+          tipo_registro: v.tipo_registro,
+          nroprov: filaRegAct.nroprov || 0,
+          tiempo_registrado: 0,
+          valorGlobal: null,
+          desagregadosCompleto: [],
+          total_registrado: 0
         });
-
-        this.tablaSubcontratosCompleto = this.tablaSubcontratosCompleto.concat(serviciosArray);
-        const row = this.tablaRegActividades[this.filSelRegAct];
-        const indexAct = this.filSelRegAct;
-        this.filSelRegAct = null;
-
-        await this.selTablaRegAct(row, indexAct);
-        this.modalSubContrato.hide();
-        this.toaster.success('Se guardó correctamente', 'Éxito');
-      } else {
-        SwalService.error('No se pudieron guardar los servicios');
       }
 
+      const subcontratosArray: subcontrato[] = [];
+
+      // 5. Solo insertar cabecera si estamos creando un grupo NUEVO
+      if (requiereCabecera) {
+        const cabecera: subcontrato = {
+          cantidad: null, descripcion: 'Subcontrato ' + nuevoIndexGrupo, id_grupo: filaRegAct.idgrupo,
+          fecha_solicitud: null, id_registro: filaRegAct.id_registro, index_grupo: nuevoIndexGrupo,
+          estado: null, item: null, parcial: 0, precio_unitario: null, unidad: null, id_subcontrato: null,
+          id_fila: filaRegAct.idfila, ind_rep: null, index_elemento: 0, id_proyecto: this.id_proyecto,
+          tipo: null, tipo_registro: null, nroprov: null, tiempo_registrado: 0, valorGlobal: null,
+          desagregadosCompleto: [], total_registrado: 0
+        };
+        subcontratosArray.push(cabecera);
+      }
+
+      subcontratosArray.push(...auto);
+
+      // 6. Guardar en BD
+      const idsInsertados = await this.subcontratosService.guardarSubcontrato(subcontratosArray);
+
+      if (!idsInsertados || !idsInsertados.length) {
+        SwalService.error('No se pudieron guardar los subcontratos');
+        this.mostrar_carga_todo = false;
+        return;
+      }
+
+      // 7. Asignar IDs devueltos
+      subcontratosArray.forEach((s, i) => {
+        if (i < idsInsertados.length) s.id_subcontrato = idsInsertados[i];
+      });
+
+      // 8. Actualizar tabla local (aquí se reflejará sin crear el "Subcontrato 3")
+      this.tablaSubcontratosCompleto = this.tablaSubcontratosCompleto.concat(subcontratosArray);
+
+      // 9. Refrescar vista
+      const row = this.tablaRegActividades[this.filSelRegAct];
+      const idx = this.filSelRegAct;
+      this.filSelRegAct = null;
+      await this.selTablaRegAct(row, idx);
+      await this.calcularTotales();
+
+      // 10. Limpiar y cerrar
+      this.subcontratos.clear();
+      this.cargarTodosLosSaldos = false;
+      this.indexGrupoParaAgregar = null; // 🟢 Importante limpiarlo
+      this.formSubcontratos.get('fila_requerimiento')?.setValue('');
+      this.modalSubContrato.hide();
+
+      this.toaster.success(`Se guardó correctamente`, 'Éxito', { positionClass: 'toast-bottom-right', timeOut: 3000 });
       this.mostrar_carga_todo = false;
+
     } catch (error) {
       this.mostrar_carga_todo = false;
-      SwalService.error();
       console.error(error);
+      SwalService.error();
     }
   }
+
 
   async actualizarSubcontratosServicio() {
     try {
       if (this.subcontratos.invalid) {
         this.subcontratos.markAllAsTouched()
-        this.toaster.error(
-          'Formulario incompleto2',
-          'Error',
-          {
-            closeButton: false,
-            positionClass: 'toast-bottom-right',
-            timeOut: 4000,
-          }
-        );
-        return
+        this.toaster.error('Formulario incompleto', 'Error', {
+          closeButton: false, positionClass: 'toast-bottom-right', timeOut: 4000,
+        });
+        return;
       }
-      this.mostrar_carga_todo = true
-      let elementosActualizar = []
+      this.mostrar_carga_todo = true;
+
+      let elementosActualizar: subcontrato[] = [];
+
+      // ── 1. Filas visibles del modal ─────────────────────────────────
       for (const element of this.subcontratos.getRawValue()) {
         const cantidadNum = Number(element.cantidad) || 0;
         const precioNum = Number(element.precio_unitario) || 0;
@@ -1067,8 +1314,7 @@ export class SubcontratosComponent implements OnInit {
           index_grupo: element.index_grupo,
           estado: element.estado,
           item: element.item,
-          parcial: precioNum * cantidadNum, // Previene NaN
-          // placa: element.placa,
+          parcial: precioNum * cantidadNum,
           precio_unitario: precioNum,
           unidad: element.unidad,
           id_subcontrato: element.id_subcontrato,
@@ -1084,12 +1330,53 @@ export class SubcontratosComponent implements OnInit {
         };
         elementosActualizar.push(equipo);
       }
+
+      // ── 2. Subcontratos de OTROS servicios alterados por sincronización de tipo ──
+      for (const sub of this.subcontratosSincronizadosGlobal) {
+        const idSubcontrato = sub.id_subcontrato;
+        if (!idSubcontrato) continue; // aún no persistido → no se actualiza por este endpoint
+        if (elementosActualizar.some(e => e.id_subcontrato === idSubcontrato)) continue; // ya incluido
+
+        const cantidadNum = Number(sub.cantidad) || 0;
+        const precioNum = Number(sub.precio_unitario) || 0;
+
+        elementosActualizar.push({
+          cantidad: cantidadNum,
+          descripcion: sub.descripcion,
+          id_grupo: sub.id_grupo,
+          fecha_solicitud: sub.fecha_solicitud,
+          id_registro: sub.id_registro,
+          id_fila: sub.id_fila,
+          ind_rep: sub.ind_rep,
+          index_grupo: sub.index_grupo,
+          estado: sub.estado,
+          item: sub.item,
+          parcial: precioNum * cantidadNum,
+          precio_unitario: precioNum,
+          unidad: sub.unidad,
+          id_subcontrato: idSubcontrato,
+          index_elemento: sub.index_elemento,
+          id_proyecto: sub.id_proyecto,
+          tipo: sub.tipo, // 👈 nuevo tipo sincronizado
+          tipo_registro: sub.tipo_registro,
+          nroprov: sub.nroprov,
+          tiempo_registrado: sub.tiempo_registrado,
+          valorGlobal: sub.valorGlobal,
+          desagregadosCompleto: sub.desagregadosCompleto,
+          total_registrado: sub.total_registrado
+        });
+      }
+
       const payload = {
-        elementosActualizar: elementosActualizar,
+        elementosActualizar,
         idsEliminar: this.idSubcontratosEliminar,
         id_proyecto: this.id_proyecto
       };
+
+      // console.log('payload', payload);
+
       const response = await this.subcontratosService.actualizarEliminarSubcontratos(payload);
+
       if (response && response.success) {
         if (this.idSubcontratosEliminar.length > 0) {
           this.tablaSubcontratosCompleto = this.tablaSubcontratosCompleto.filter(
@@ -1097,17 +1384,17 @@ export class SubcontratosComponent implements OnInit {
           );
         }
 
+        // Reflejar los cambios en tablaSubcontratosCompleto (incluye hermanos globales)
         for (const nuevo of elementosActualizar) {
+          if (nuevo.id_subcontrato === null) continue;
+
           const indexExistente = this.tablaSubcontratosCompleto.findIndex(
-            item => item.id_subcontrato === nuevo.id_subcontrato && nuevo.id_subcontrato !== null
+            item => item.id_subcontrato === nuevo.id_subcontrato
           );
 
           if (indexExistente !== -1) {
-            // Obtener el objeto existente
             const existente = this.tablaSubcontratosCompleto[indexExistente];
 
-            // ACTUALIZAR SOLO LOS CAMPOS QUE SE ENVIARON AL BACKEND
-            // Mantener todas las propiedades frontend (desagregadosCompleto, total_registrado, fecha_creacion, etc.)
             existente.cantidad = nuevo.cantidad;
             existente.descripcion = nuevo.descripcion;
             existente.id_grupo = nuevo.id_grupo;
@@ -1118,8 +1405,7 @@ export class SubcontratosComponent implements OnInit {
             existente.index_grupo = nuevo.index_grupo;
             existente.estado = nuevo.estado;
             existente.item = nuevo.item;
-            existente.parcial = nuevo.precio_unitario * nuevo.cantidad; // Recalcular parcial
-            existente.placa = nuevo.placa;
+            existente.parcial = Number(nuevo.precio_unitario) * Number(nuevo.cantidad);
             existente.precio_unitario = nuevo.precio_unitario;
             existente.unidad = nuevo.unidad;
             existente.index_elemento = nuevo.index_elemento;
@@ -1129,7 +1415,6 @@ export class SubcontratosComponent implements OnInit {
             existente.tiempo_registrado = nuevo.tiempo_registrado;
             existente.valorGlobal = nuevo.valorGlobal;
             existente.total_registrado = nuevo.total_registrado;
-
           }
         }
 
@@ -1140,13 +1425,17 @@ export class SubcontratosComponent implements OnInit {
           return a.index_elemento - b.index_elemento;
         });
 
-        const row = this.tablaRegActividades[this.filSelRegAct]
-        const i = this.filSelRegAct
-        this.filSelRegAct = null
-        await this.selTablaRegAct(row, i)
-        await this.calcularTotales()
+        // Refrescar la tabla visible del grupo actual
+        const row = this.tablaRegActividades[this.filSelRegAct];
+        const i = this.filSelRegAct;
+        this.filSelRegAct = null;
+        await this.selTablaRegAct(row, i);
+        await this.calcularTotales();
+
+        // Limpieza
         this.idSubcontratosEliminar = [];
         this.subcontratos.clear();
+        this.subcontratosSincronizadosGlobal = []; // 👈 Limpiar la lista
         this.modalSubContrato.hide();
 
         this.toaster.success(
@@ -1154,14 +1443,14 @@ export class SubcontratosComponent implements OnInit {
           'Éxito'
         );
       } else {
-        this.toaster.error(response.message || 'Error en la operación', 'Error');
+        this.toaster.error(response?.message || 'Error en la operación', 'Error');
       }
-      // await this.actualizarDataCompleta()
+
       this.mostrar_carga_todo = false;
     } catch (e) {
-      this.mostrar_carga_todo = false
-      SwalService.error()
-      console.log(e)
+      this.mostrar_carga_todo = false;
+      SwalService.error();
+      console.log(e);
     }
   }
 
@@ -1317,19 +1606,19 @@ export class SubcontratosComponent implements OnInit {
 
 
   async cambioMes() {
-    this.mostrar_carga_todo = true
+    this.mostrar_carga_todo = true;
     setTimeout(async () => {
       if (this.subcontratoEditado) {
         this.evitandoDobleEjecucion = true;
         await this.guardarActualizarCambiosDesagregado(true);
         this.evitandoDobleEjecucion = false;
       }
-      this.calendarioFiltrado = this.calendario[this.mesSeleccionado]
-      const desagredados = await this.listarDesagregadosSubcontratos()
-      await this.filtrarPlanillaSubcontratos(desagredados)
-      this.mostrar_carga_todo = false
+      this.resetearSeleccionPlanilla();
+      this.calendarioFiltrado = this.calendario[this.mesSeleccionado];
+      const desagregados = await this.listarDesagregadosSubcontratos();
+      await this.filtrarPlanillaSubcontratos(desagregados);
+      this.mostrar_carga_todo = false;
     }, 0);
-
   }
 
   // async guardarActualizarCambiosDesagregado(cambio = false): Promise<boolean | void> {
@@ -1546,243 +1835,111 @@ export class SubcontratosComponent implements OnInit {
   // }
 
   async guardarActualizarCambiosDesagregado(cambio = false): Promise<boolean | void> {
-
     if (!this.subcontratoEditado) {
-      this.toaster.info('Ningún cambio realizado', '', {
-        closeButton: false,
-        positionClass: 'toast-bottom-right',
-        timeOut: 4000,
-      });
+      this.toaster.info('Ningún cambio realizado', '', { closeButton: false, positionClass: 'toast-bottom-right', timeOut: 4000 });
       return;
     }
+    const ctx = this.ctxEdicion;
+    if (!ctx) { this.subcontratoEditado = false; return; }
 
     try {
-      // ==========================================
-      // 1. VALIDACIÓN Y SERIALIZACIÓN DE TIEMPOS
-      // ==========================================
       if (this.tiempos.invalid) {
         if (!cambio) {
           this.tiempos.markAllAsTouched();
-          this.toaster.error('Datos ingresados incorrectos', 'Error', {
-            closeButton: false,
-            positionClass: 'toast-bottom-right',
-            timeOut: 4000,
-          });
+          this.toaster.error('Datos ingresados incorrectos', 'Error', { closeButton: false, positionClass: 'toast-bottom-right', timeOut: 4000 });
         } else {
           this.subcontratoEditado = false;
         }
         return;
       }
 
-      const puBase = Number(this.formDesagregado.get('coste_unitario')?.value || 0);
-
-      const horasDetalleArray = this.tiempos.value.map((ele: any) => {
-        const cantidad = Number(ele.cantidad || 0);
-        const parcial = Number(ele.parcial || (cantidad * puBase));
-        return `${cantidad}|${puBase}|${parcial}|${ele.idPartida ?? ''}`;
-      });
-      const horasDetalle = horasDetalleArray.join('/');
-
-      const data = this.formDesagregado.getRawValue();
-      const tieneContenidoGuardable = Boolean(horasDetalle || Number(data.horas_dia) > 0);
-
-      if (!tieneContenidoGuardable && !data.id_desagregado) {
-        this.subcontratoEditado = false;
-        return;
-      }
-
-      this.mostrar_carga_todo = true;
-
-      // ==========================================
-      // 2. DETERMINACIÓN DE OBJETIVOS Y FECHA
-      // ==========================================
-      const targetIndex = this.celdaSel[0] ?? this.selFilPlan;
-      const diaSeleccionado = this.calendarioFiltrado?.dias?.[this.celdaSel[1]];
-      const targetRow = this.tablaPlanilla[targetIndex];
-      const fechaPayload = diaSeleccionado?.fecha;
-
-      if (!fechaPayload) {
-        this.mostrar_carga_todo = false;
+      const tipo = ctx.tipo;
+      const targetRow = this.tablaPlanilla[ctx.idxFila];
+      const fechaPayload = this.fechaContexto(ctx);
+      if (!targetRow || !fechaPayload) {
         if (cambio) this.subcontratoEditado = false;
         return false;
       }
 
-      if (tieneContenidoGuardable) {
-        if (data.id_desagregado) {
-          // ==========================================
-          // A. ACTUALIZACIÓN DE REGISTRO
-          // ==========================================
-          const obj: any = {
-            id_desagregado: data.id_desagregado,
-            id_proyecto: this.id_proyecto,
-            id_subcontrato: targetRow.id_subcontrato,
-            fecha: fechaPayload,
-            id_proveedor: null,
-            horas_dia: data.horas_dia,
-            minutos_dia: data.minutos_dia || 0,
-            costo_dia: data.coste_dia,
-            horas_detalle: horasDetalle,
-            observaciones: data.observaciones ?? '',
-          };
+      this.mostrar_carga_todo = true;
+      await this.podarFilasVacias(tipo, targetRow, fechaPayload);
+      await this.purgarRegsHuerfanos(this.id_desagregado.value, targetRow, fechaPayload);
+      this.actualizarTiempoUtilizado(false);
 
-          // NUEVO: sincronizar vínculos de partida
-          const regActividades = await this.sincronizarRegistrosActividades(
-            data.id_desagregado,
-            targetRow,
-            fechaPayload
-          );
-          obj.reg_actividades = regActividades;
-
-          const resp = await this.subcontratosService.actualizarDesagregadoSubcontrato(obj);
-
-          if (resp[0]?.mensaje === '1') {
-            const rowClonada = { ...targetRow };
-            const arrayCompleto = [...(rowClonada.desagregadosCompleto || [])];
-            const indice = arrayCompleto.findIndex(ele => ele.id_desagregado === obj.id_desagregado);
-
-            const objetoActualizado = {
-              ...obj,
-              costo_dia: Number(data.coste_dia) || 0,
-              horas_dia: Number(data.horas_dia) || 0
-            };
-
-            if (indice !== -1) {
-              arrayCompleto[indice] = objetoActualizado;
-            } else {
-              arrayCompleto.push(objetoActualizado);
-            }
-            rowClonada.desagregadosCompleto = arrayCompleto;
-
-            const planillaCopy = [...(rowClonada.planilla || [])];
-            planillaCopy[this.celdaSel[1]] = { ...objetoActualizado };
-            rowClonada.planilla = planillaCopy;
-
-            this.tablaPlanilla[targetIndex] = rowClonada;
-
-            this.actualizarTotalesDia();
-            this.actualizarEstadoObservaciones();
-            this.calcularSaldo();
-
-            this.subcontratoEditado = false;
-            this.notificarExito();
-          } else {
-            SwalService.error();
-          }
+      // PROPIA: lo registrado no puede superar la cantidad del subcontrato
+      if (tipo === 'GLOBAL' && Number(this.saldo_utilizar.value) < -0.00001) {
+        this.mostrar_carga_todo = false;
+        if (!cambio) {
+          this.toaster.error('La cantidad registrada supera la cantidad del subcontrato', 'Error',
+            { closeButton: false, positionClass: 'toast-bottom-right', timeOut: 4000 });
         } else {
-          // ==========================================
-          // B. CREACIÓN DE REGISTRO NUEVO
-          // ==========================================
-          const obj: any = {
-            id_proyecto: this.id_proyecto,
-            id_subcontrato: targetRow.id_subcontrato,
-            fecha: fechaPayload,
-            id_proveedor: null,
-            horas_dia: data.horas_dia,
-            minutos_dia: data.minutos_dia || 0,
-            costo_dia: data.coste_dia,
-            horas_detalle: horasDetalle,
-            observaciones: data.observaciones ?? '',
-          };
-
-          const resp = await this.subcontratosService.guardarDesagregadoSubcontrato(obj);
-
-          if (resp[0]?.id_desagregado) {
-            const idDesagregadoNuevo = resp[0].id_desagregado;
-
-            // NUEVO: sincronizar vínculos de partida
-            const regActividades = await this.sincronizarRegistrosActividades(
-              idDesagregadoNuevo,
-              targetRow,
-              fechaPayload
-            );
-
-            // Persistir reg_actividades en el registro recién creado
-            await this.subcontratosService.actualizarDesagregadoSubcontrato({
-              id_desagregado: idDesagregadoNuevo,
-              id_proyecto: this.id_proyecto,
-              id_subcontrato: targetRow.id_subcontrato,
-              fecha: fechaPayload,
-              id_proveedor: null,
-              horas_dia: obj.horas_dia,
-              minutos_dia: obj.minutos_dia,
-              costo_dia: obj.costo_dia,
-              horas_detalle: obj.horas_detalle,
-              observaciones: obj.observaciones,
-              reg_actividades: regActividades
-            });
-
-            const nuevoObj = {
-              ...obj,
-              id_desagregado: idDesagregadoNuevo,
-              reg_actividades: regActividades,
-              costo_dia: Number(data.coste_dia) || 0,
-              horas_dia: Number(data.horas_dia) || 0
-            };
-            const rowClonada = { ...targetRow };
-
-            const planillaCopy = [...(rowClonada.planilla || [])];
-            planillaCopy[this.celdaSel[1]] = { ...nuevoObj };
-            rowClonada.planilla = planillaCopy;
-
-            rowClonada.desagregadosCompleto = [
-              ...(rowClonada.desagregadosCompleto || []),
-              { ...nuevoObj },
-            ];
-
-            this.tablaPlanilla[targetIndex] = rowClonada;
-
-            this.id_desagregado.setValue(idDesagregadoNuevo, { emitEvent: false });
-
-            this.actualizarTotalesDia();
-            this.actualizarEstadoObservaciones();
-            this.calcularSaldo();
-
-            this.subcontratoEditado = false;
-            this.notificarExito();
-          } else {
-            SwalService.error();
-          }
+          this.subcontratoEditado = false;
         }
-      } else if (data.id_desagregado) {
-        // ==========================================
-        // C. ELIMINACIÓN DE REGISTRO EXISTENTE
-        // ==========================================
+        return false;
+      }
 
-        // NUEVO: eliminar los registros vinculados en top_registro_monto_actividades
-        await this.eliminarTodosRegistrosActividades(data.id_desagregado, targetRow, fechaPayload);
+      const horasDetalle = this.tiempos.controls.map(c => this.serializarFila(c.value, tipo)).join('/');
+      const data = this.formDesagregado.getRawValue();
+      const hayFilas = this.tiempos.length > 0;
+      const hayTotalManual = tipo === 'H-M' && this.totalManual && Number(data.horas_dia) > 0;   // nuevo
 
-        const resp = await this.subcontratosService.eliminarDesagregadoSubcontrato({
-          id_desagregado: data.id_desagregado,
+      if (!hayFilas && !hayTotalManual && !data.id_desagregado) {
+        this.mostrar_carga_todo = false;
+        this.subcontratoEditado = false;
+        return;
+      }
+
+      if (hayFilas || hayTotalManual) {
+        const base: any = {
+          id_proyecto: this.id_proyecto,
+          id_subcontrato: targetRow.id_subcontrato,
+          fecha: fechaPayload,
+          id_proveedor: null,
+          horas_dia: data.horas_dia,
+          minutos_dia: data.minutos_dia || 0,
+          costo_dia: data.coste_dia,
+          horas_detalle: horasDetalle,
+          observaciones: data.observaciones ?? ''
+        };
+        const local = () => ({
+          ...base,
+          horas_dia: Number(base.horas_dia) || 0,
+          minutos_dia: Number(base.minutos_dia) || 0,
+          costo_dia: Number(base.costo_dia) || 0
         });
 
-        if (resp[0]?.mensaje === '1') {
-          this.tiempos.clear({ emitEvent: false });
-          const rowClonada = { ...targetRow };
-
-          const planillaCopy = [...(rowClonada.planilla || [])];
-          planillaCopy[this.celdaSel[1]] = null;
-          rowClonada.planilla = planillaCopy;
-
-          rowClonada.desagregadosCompleto = (rowClonada.desagregadosCompleto || []).filter(
-            (item: any) => item.id_desagregado !== data.id_desagregado
-          );
-
-          this.tablaPlanilla[targetIndex] = rowClonada;
-
-          this.id_desagregado.setValue('', { emitEvent: false });
-          this.minutos_dia.setValue(0, { emitEvent: false });
-          this.horas_dia.setValue(0, { emitEvent: false });
-          this.coste_dia.setValue(0, { emitEvent: false });
-          this.observaciones.setValue('', { emitEvent: false });
-
-          this.actualizarEstadoObservaciones();
-          this.calcularSaldo();
-
-          this.subcontratoEditado = false;
-          this.notificarExito();
+        if (data.id_desagregado) {
+          base.id_desagregado = data.id_desagregado;
+          base.reg_actividades = await this.sincronizarRegistrosActividades(data.id_desagregado, targetRow, fechaPayload);
+          const resp = await this.subcontratosService.actualizarDesagregadoSubcontrato(base);
+          if (resp[0]?.mensaje === '1') {
+            this.aplicarLocal(targetRow, ctx, local());
+            this.actualizarEstadoObservaciones();
+            this.calcularSaldo();
+            this.notificarExito();
+          } else {
+            SwalService.error();
+          }
         } else {
-          SwalService.error();
+          const resp = await this.subcontratosService.guardarDesagregadoSubcontrato(base);
+          const idNuevo = resp[0]?.id_desagregado;
+          if (idNuevo) {
+            base.id_desagregado = idNuevo;
+            base.reg_actividades = await this.sincronizarRegistrosActividades(idNuevo, targetRow, fechaPayload);
+            await this.subcontratosService.actualizarDesagregadoSubcontrato(base);
+            this.id_desagregado.setValue(idNuevo, { emitEvent: false });
+            this.aplicarLocal(targetRow, ctx, local());
+            this.actualizarEstadoObservaciones();
+            this.calcularSaldo();
+            this.notificarExito();
+          } else {
+            SwalService.error();
+          }
         }
+      } else {
+        // sin filas y con registro existente -> eliminar
+        const ok = await this.borrarDesagregadoCtx(ctx, data.id_desagregado);
+        if (ok) this.notificarExito(); else SwalService.error();
       }
 
       this.tablaPlanilla = [...this.tablaPlanilla];
@@ -1827,45 +1984,72 @@ export class SubcontratosComponent implements OnInit {
   }
 
   actualizarTiempoUtilizado(cambio = true) {
-    let totalMinutos = 0;
-
-    this.tiempos.controls.forEach(control => {
-      const tiempoControl = control as UntypedFormGroup;
-      const minutos = tiempoControl.get('tiempo')?.value || 0;
-      totalMinutos += Number(minutos);
-    });
-    totalMinutos = this.tipoSeleccionado == 'H-M' ? Number((totalMinutos).toFixed(5)) : (this.tipoSeleccionado == 'DIA' ? 60 : (this.tipoSeleccionado == 'MES' ? 60 : 60));
-    this.minutos_dia.setValue(totalMinutos);
-    this.horas_dia.setValue(this.tipoSeleccionado == 'H-M' ? Number((totalMinutos / 60).toFixed(5)) : 1);
-    if (this.tablaPlanilla[this.selFilPlan]?.tipo !== 'HM' && !this.tiempos.value.length) {
-      this.horas_dia.setValue(0)
-      this.minutos_dia.setValue(0);
+    const tipo = this.tipoSeleccionado;
+    if (tipo === 'H-M' && this.totalManual && this.tiempos.length === 0) {
+      this.calcularSaldo();
+      return;
     }
+    const pu = Number(this.coste_unitario.value) || 0;
+    let minutos = 0;
+    let horas = 0;
+    let costo = 0;
+    let filasConTiempo = 0;
+
+    this.tiempos.controls.forEach(c => {
+      const t = Number(c.get('tiempo')?.value) || 0;
+      const cant = Number(c.get('cantidad')?.value) || 0;
+
+      if (tipo === 'GLOBAL') {
+        if (cant > 0) {
+          horas += cant;
+          costo += Number(c.get('parcial')?.value) || 0;
+        }
+      } else if (t > 0) {
+        filasConTiempo++;
+        minutos += t;
+      }
+    });
+
+    if (tipo === 'GLOBAL') {
+      horas = this.r5(horas);
+      costo = this.r5(costo);
+      minutos = 0;
+    } else if (tipo === 'H-M') {
+      minutos = this.r5(minutos);
+      horas = this.r5(minutos / 60);
+      costo = this.r5(horas * pu);
+    } else { // DIA / MES
+      horas = filasConTiempo > 0 ? 1 : 0;
+      minutos = horas * 60;
+      costo = this.r5(horas * pu);
+    }
+
+    // Seteamos los valores en el formulario
+    this.horas_dia.setValue(horas, { emitEvent: false });
+    this.minutos_dia.setValue(minutos, { emitEvent: false });
+    this.coste_dia.setValue(costo, { emitEvent: false });
+
+    // ✅ Esto actualiza el Total Utilizado y el Saldo Utilizar
     this.calcularSaldo();
 
-    if (cambio && this.tiempos.valid) {
-      this.subcontratoEditado = true
+    // Si es un cambio manual, marcamos que hay cambios pendientes
+    if (cambio && !this.tiempos.invalid) {
+      this.subcontratoEditado = true;
     }
-
   }
 
+
   calcularSaldo() {
-    const targetIndex = this.celdaSel[0] ?? this.selFilPlan;
-    const filaActual = this.tablaPlanilla[targetIndex];
-
-    if (!filaActual) return;
-
-    let totalHorasConsumidas = 0;
-    if (Array.isArray(filaActual.desagregadosCompleto)) {
-      totalHorasConsumidas = filaActual.desagregadosCompleto.reduce(
-        (acc: number, item: any) => acc + Number(item.horas_dia || 0), 0
-      );
-    }
-
-    const programado = Number(this.tiempo_programado.value || filaActual.cantidad || 0);
-
-    this.tiempo_utilizado.setValue(totalHorasConsumidas, { emitEvent: false });
-    this.saldo_utilizar.setValue(programado - totalHorasConsumidas, { emitEvent: false });
+    const fila = this.tablaPlanilla[this.ctxEdicion?.idxFila ?? this.selFilPlan];
+    if (!fila) return;
+    const idActual = this.id_desagregado.value;
+    const otros = (fila.desagregadosCompleto || [])
+      .filter((d: any) => !idActual || String(d.id_desagregado) !== String(idActual))
+      .reduce((a: number, d: any) => a + (Number(d.horas_dia) || 0), 0);
+    const usado = otros + (Number(this.horas_dia.value) || 0);
+    const programado = Number(this.tiempo_programado.value) || 0;
+    this.tiempo_utilizado.setValue(usado, { emitEvent: false });
+    this.saldo_utilizar.setValue(programado - usado, { emitEvent: false });
   }
 
   private notificarExito(): void {
@@ -1877,224 +2061,95 @@ export class SubcontratosComponent implements OnInit {
     });
   }
 
-  filtrarPlanillaSubcontratos(desagredados) {
-    this.mostrar_carga_todo = true
-    setTimeout(async () => {
-      this.tablaPlanilla = []
-      this.sumaPorDiaPlanilla = []
-      let nuevaTabla = []
-      let tablaSubcontratos = []
-      this.totalMes = 0
-      this.todosExpandidosNueva = true
-      this.todosExpandidosNueva2 = true
-      // Variable para controlar si es subvista 3
+  filtrarPlanillaSubcontratos(desagregados: any[]) {
+    this.mostrar_carga_todo = true;
+    setTimeout(() => {
+      const lista = desagregados || [];
+      const dias = this.calendarioFiltrado?.dias || [];
       const esSubvista3 = this.subvista === 3;
+      const sumaPorDia = new Array(dias.length).fill(0);
+      let nuevaTabla: any[] = [];
 
-      // Array para almacenar la suma por día de todos los elementos (solo para subvista 3)
-      let sumaPorDia = [];
+      this.tablaPlanilla = [];
+      this.sumaPorDiaPlanilla = [];
+      this.totalMes = 0;
+      this.todosExpandidosNueva = true;
+      this.todosExpandidosNueva2 = true;
 
-      if (this.grupoSeleccionado !== '') {
-        const row = this.tablaRegActividades[this.grupoSeleccionado]
-        tablaSubcontratos = this.tablaSubcontratosCompleto.filter(ele => Number(ele.id_grupo) == Number(row.idgrupo))
-        tablaSubcontratos = [...tablaSubcontratos].sort((a, b) => {
-          if (a.index_grupo !== b.index_grupo) {
-            return a.index_grupo - b.index_grupo;
-          }
-          return a.index_elemento - b.index_elemento;
+      const actividades = this.grupoSeleccionado !== ''
+        ? [this.tablaRegActividades[this.grupoSeleccionado]]
+        : this.tablaRegActividades;
+
+      for (const act of actividades) {
+        if (!act) continue;
+        const padreGrupo = this.tablaSubcontratosCompleto.find(
+          e => Number(e.id_grupo) === Number(act.idgrupo) && e.index_elemento === 0);
+        const filtrados = this.tablaSubcontratosCompleto
+          .filter(e => Number(e.id_grupo) === Number(act.idgrupo) && e.index_elemento !== 0)
+          .sort((a, b) => (a.index_grupo - b.index_grupo) || (a.index_elemento - b.index_elemento));
+
+        nuevaTabla.push({
+          id_subcontrato: null, id_proyecto: null, id_registro: null, id_grupo: null, id_fila: null, ind_rep: null,
+          index_elemento: null, index_grupo: null, descripcion: act.descripcion, placa: null, fecha_solicitud: null,
+          cantidad: null, precio_unitario: null, estado: null, unidad: null, tipo_registro: null, tipo: null,
+          planilla: [], cabecera: true, item: 0, valorGlobal: null, desagregadosCompleto: [], valorMensual: null,
+          mostrar: 1, visible: true, icomost: '1', nombre_subcontrato: padreGrupo ? padreGrupo.descripcion : ''
         });
-        this.tablaPlanilla = tablaSubcontratos.filter(ele => ele.index_grupo !== 0)
 
-        // Si es subvista 3, agregar propiedad mostrar a cada elemento
-        if (esSubvista3) {
-          this.tablaPlanilla.forEach(element => {
-            element.mostrar = 1;
-          });
-        }
-      } else {
-        // Solo inicializar sumaPorDia si es subvista 3
-        if (esSubvista3 && this.calendarioFiltrado?.dias) {
-          sumaPorDia = new Array(this.calendarioFiltrado.dias.length).fill(0);
-        }
+        let j = 0;
+        for (const el of filtrados) {
+          j++;
+          const padre = this.tablaSubcontratosCompleto.find(e =>
+            Number(e.id_grupo) === Number(el.id_grupo) &&
+            Number(e.index_grupo) === Number(el.index_grupo) && e.index_elemento === 0);
+          const pu = Number(el.precio_unitario) || 0;
 
-        for (const element of this.tablaRegActividades) {
-          let j = 0
-          const filtrados = this.tablaSubcontratosCompleto.filter(ele => Number(ele.id_grupo) == Number(element.idgrupo) && ele.index_elemento !== 0)
-          const grupo = {
-            "id_subcontrato": null,
-            "id_proyecto": null,
-            "id_registro": null,
-            "id_grupo": null,
-            "id_fila": null,
-            "ind_rep": null,
-            "index_elemento": null,
-            "index_grupo": null,
-            "descripcion": element.descripcion,
-            "placa": null,
-            "fecha_solicitud": null,
-            "cantidad": null,
-            "precio_unitario": null,
-            "estado": null,
-            "unidad": null,
-            "tipo_registro": null,
-            "tipo": null,
-            "fecha_creacion": null,
-            planilla: [],
-            cabecera: true,
-            item: j,
-            valorGlobal: null,
-            desagregadosCompleto: [],
-            valorMensual: null,
-            desagregadosMes: [],
-            mostrar: 1,
-            visible: true,
-            icomost: '1'
-          }
+          el.cabecera = false; el.mostrar = 1; el.icomost = '1'; el.visible = true; el.item = j;
+          el.nombre_subcontrato = padre ? padre.descripcion : '';
 
-          // Solo agregar propiedad mostrar si es subvista 3
-          if (esSubvista3) {
-            grupo.mostrar = 1;
-          }
+          const completos = lista.filter(r => r.id_subcontrato == el.id_subcontrato);
+          el.desagregadosCompleto = completos;
+          el.planilla = dias.map(d => completos.find(r => String(r.fecha).split('T')[0] == d.fecha) || null);
+          el.valorGlobal = null;
 
-          nuevaTabla.push(grupo)
-
-          for (const element of filtrados) {
-            j++;
-            element.cabecera = false;
-            element.mostrar = 1;
-            element.icomost = '1';
-
+          if (el.tipo === 'MES') {
+            const valorMes = el.planilla.find(x => x) || null;
+            el.valorMensual = valorMes;
+            el.arrayMes = this.evaluarGlobalMes(valorMes?.horas_detalle, 'MES');
+            el.total_hm = el.arrayMes.reduce((a, v) => a + (Number(v) || 0), 0);
+            el.parcial = el.total_hm * pu;
+            if (esSubvista3) el.arrayMes.forEach((v, idx) => { sumaPorDia[idx] += (Number(v) || 0) * pu; });
+          } else {
+            // H-M, DIA y GLOBAL(PROPIA): registro por día
+            el.valorMensual = null;
+            el.arrayMes = [];
+            el.total_hm = el.planilla.reduce((a, d) => a + (Number(d?.horas_dia) || 0), 0);
+            el.parcial = el.total_hm * pu;
             if (esSubvista3) {
-              element.mostrar = 1;
-            }
-
-            const planilla = this.calendarioFiltrado?.dias.map(ele => {
-              const encontrado = desagredados.find(reg => reg.fecha.split('T')[0] == ele.fecha && reg.id_subcontrato == element.id_subcontrato);
-              return encontrado ? encontrado : null;
-            });
-
-            const completos = desagredados.filter(reg => reg.id_subcontrato == element.id_subcontrato);
-            element.planilla = planilla;
-            element.item = j;
-            element.desagregadosCompleto = completos;
-            element.visible = true;
-
-            if (element.tipo == 'GLOBAL') {
-              element.valorGlobal = completos.find(ele => ele) || null;
-              const valorGlobal = element.valorGlobal;
-
-              const precioUnitarioNum = Number(element.precio_unitario) || 0;
-              const totalRegistradoNum = Number(element.total_registrado) || 0;
-              const tiempoRegistradoNum = Number(element.tiempo_registrado) || 0;
-
-              const totalDias = this.calendarioFiltrado?.dias?.length || 0;
-              const arrayMesGlobal = new Array(totalDias).fill(0);
-
-              if (valorGlobal && totalDias > 0 && valorGlobal.horas_detalle) {
-                const rangos = valorGlobal.horas_detalle.split('/');
-
-                rangos.forEach((rango: string) => {
-                  const [fInicioStr, fFinStr] = rango.split('|');
-                  if (fInicioStr && fFinStr) {
-                    const inicioIso = fInicioStr.trim().split('T')[0];
-                    const finIso = fFinStr.trim().split('T')[0];
-
-                    this.calendarioFiltrado.dias.forEach((diaObj: any, idx: number) => {
-                      const fechaDiaIso = diaObj.fecha.trim().split('T')[0];
-                      if (fechaDiaIso >= inicioIso && fechaDiaIso <= finIso) {
-                        arrayMesGlobal[idx] = 1; // Mantiene los marcadores visuales en el calendario
-                      }
-                    });
-                  }
-                });
-              }
-
-              element.arrayMes = arrayMesGlobal;
-              element.total_hm = tiempoRegistradoNum;
-              element.parcial = totalRegistradoNum > 0 ? totalRegistradoNum : (precioUnitarioNum * tiempoRegistradoNum);
-
-              // 🟢 CÁLCULO SUBVISTA 3 PARA GLOBAL:
-              // Solo se suma el costo diario puntual (costo_dia o precio_unitario)
-              // en la FECHA EXACTA de registro, NO en todo el rango abonado.
-              if (esSubvista3 && valorGlobal) {
-                const fechaGlobalStr = (valorGlobal.fechaRegistroGlobal || valorGlobal.fecha || '').split('T')[0];
-                const idxDiaPuntual = this.calendarioFiltrado?.dias?.findIndex((dia: any) => dia.fecha === fechaGlobalStr);
-
-                if (idxDiaPuntual !== undefined && idxDiaPuntual !== -1 && idxDiaPuntual < sumaPorDia.length) {
-                  // Asigna el costo diario del registro (285) únicamente al día de inicio
-                  const montoDiario = Number(valorGlobal.costo_dia) || precioUnitarioNum;
-                  sumaPorDia[idxDiaPuntual] += montoDiario;
-                }
-              }
-
-            } else if (element.tipo == 'MES') {
-              element.valorGlobal = null;
-              const valorMes = planilla.find(ele => ele);
-              element.valorMensual = valorMes;
-              const arrayMes = await this.evaluarGlobalMes(valorMes?.horas_detalle, 'MES');
-              element.arrayMes = arrayMes;
-              const total = arrayMes.reduce((acc, ele) => acc + (Number(ele) || 0), 0);
-              element.total_hm = total;
-              element.parcial = total * (Number(element.precio_unitario) || 0);
-
-              if (esSubvista3 && arrayMes && arrayMes.length === sumaPorDia.length) {
-                arrayMes.forEach((valor, idx) => {
-                  sumaPorDia[idx] += (Number(valor) || 0) * (Number(element.precio_unitario) || 0);
-                });
-              }
-
-            } else {
-              // TIPOS 'DIA' y 'H-M'
-              element.arrayMes = [];
-              const total = planilla.reduce((acc, ele) => acc + (Number(ele?.horas_dia) || 0), 0);
-              element.total_hm = total;
-              element.parcial = total * (Number(element.precio_unitario) || 0);
-
-              // 🟢 CÁLCULO SUBVISTA 3 PARA DIA / H-M:
-              // Toma directamente el costo_dia calculado del desagregado de cada día
-              if (esSubvista3 && planilla && planilla.length === sumaPorDia.length) {
-                planilla.forEach((dia, idx) => {
-                  if (dia) {
-                    const costoCalculado = Number(dia.costo_dia) || ((Number(dia.horas_dia) || 0) * (Number(element.precio_unitario) || 0));
-                    sumaPorDia[idx] += costoCalculado;
-                  }
-                });
-              }
+              el.planilla.forEach((d, idx) => {
+                if (d) sumaPorDia[idx] += Number(d.costo_dia) || ((Number(d.horas_dia) || 0) * pu);
+              });
             }
           }
-          nuevaTabla = nuevaTabla.concat(filtrados)
         }
-        this.tablaPlanilla = nuevaTabla
-        // Solo agregar el array de sumas por día si es subvista 3
-        if (esSubvista3 && sumaPorDia.length > 0) {
-          this.sumaPorDiaPlanilla = sumaPorDia;
-          this.totalMes = sumaPorDia.reduce((acumulador, valorActual) => acumulador + valorActual, 0);
-        }
-
+        nuevaTabla = nuevaTabla.concat(filtrados);
       }
-      this.mostrar_carga_todo = false
+
+      this.tablaPlanilla = nuevaTabla;
+      if (esSubvista3 && sumaPorDia.length > 0) {
+        this.sumaPorDiaPlanilla = sumaPorDia;
+        this.totalMes = sumaPorDia.reduce((a, v) => a + v, 0);
+      }
+      this.mostrar_carga_todo = false;
     }, 50);
   }
 
-  async cambioArea() {
-    this.mostrar_carga_todo = true
-    setTimeout(async () => {
-      if (this.subcontratoEditado) {
-        this.evitandoDobleEjecucion = true;
-        await this.guardarActualizarCambiosDesagregado(true);
-        this.evitandoDobleEjecucion = false;
-      }
-      this.calendarioFiltrado = this.calendario[this.mesSeleccionado]
-      const desagredados = await this.listarDesagregadosSubcontratos()
-      await this.filtrarPlanillaSubcontratos(desagredados)
-      this.mostrar_carga_todo = false
-    }, 0);
-  }
-
-  onVerDetalleChange(value: boolean): void {
-    this.verDetalle = !this.verDetalle ? 'desagregado' : '';
-    if (this.selFilPlan !== null && this.tablaPlanilla[this.selFilPlan]) {
-      this.cambioDetalle()
-    }
+  private resetearSeleccionPlanilla() {
+    this.selFilPlan = null;
+    this.celdaSel = [null, null];
+    this.ctxEdicion = null;
+    this.subcontratoEditado = false;
+    this.limpiarFormularioDetalle();
   }
 
   async cambioDetalle() {
@@ -2381,124 +2436,134 @@ export class SubcontratosComponent implements OnInit {
   }
 
   async seleccionFilaPlanrow(row: any, i: number) {
-    if (this.evitandoDobleEjecucion) {
-      return;
-    }
+    if (this.evitandoDobleEjecucion) return;
+    if (row.item === 0) return;               // cabecera: solo expandir/contraer
+    if (this.selFilPlan === i) return;
 
-    if (this.selFilPlan === i) {
-      return;
-    }
-
-    // 1. EVALUAR Y EJECUTAR AUTOGUARDADO EN LA FILA ANTERIOR
-    const filaAnterior = this.selFilPlan !== null ? this.tablaPlanilla[this.selFilPlan] : null;
-
-    if (this.subcontratoEditado && filaAnterior && (filaAnterior.tipo === 'GLOBAL' || filaAnterior.tipo === 'MES')) {
+    if (this.subcontratoEditado) {
       this.evitandoDobleEjecucion = true;
-      try {
-        await this.guardarActualizarCambiosDesagregado(true);
-      } catch (err) {
-        console.error('Error durante autoguardado:', err);
-      } finally {
-        this.evitandoDobleEjecucion = false;
-      }
+      try { await this.guardarActualizarCambiosDesagregado(true); }
+      finally { this.evitandoDobleEjecucion = false; }
     }
 
-    // 2. RESETEAR SELECCIÓN Y LIMPIAR DATOS DE DETALLE
-    this.celdaSel = [null, null]; // Se resetea explícitamente la celda previa
+    this.celdaSel = [null, null];
     this.buscando = true;
     this.detalleMensual = [];
     this.acumuladoCantidades = [];
     this.acumuladoParciales = [];
     this.resumenPorAnio = [];
-
-    if (row.item !== 0) {
-      this.selFilPlan = i;
-    }
-
-    // Limpieza modular del formulario y los FormArray de tiempos
-    this.limpiarFormularioDetalle();
-
-    // Actualizar el tipo de selección ANTES de procesar los datos
+    this.selFilPlan = i;
     this.tipoSeleccionado = row.tipo;
+    this.ctxEdicion = row.tipo === 'MES' ? { idxFila: i, idxDia: null, tipo: 'MES' } : null;
 
-    // 3. CASO GLOBAL
-    if (row.tipo === 'GLOBAL') {
-      this.fechaRegistroGlobal.enable({ emitEvent: false });
-      this.coste_unitario.setValue(row.precio_unitario, { emitEvent: false });
-      this.unidad.setValue(row.unidad, { emitEvent: false });
-      this.tiempo_programado.setValue(row.cantidad, { emitEvent: false });
+    this.limpiarFormularioDetalle();
+    this.cargarCabeceraFila(row);
 
-      const dataDiaEquipo = row.valorGlobal;
-
-      if (dataDiaEquipo) {
-        this.id_desagregado.setValue(dataDiaEquipo.id_desagregado, { emitEvent: false });
-        this.horas_dia.setValue(dataDiaEquipo.horas_dia, { emitEvent: false });
-        this.minutos_dia.setValue(dataDiaEquipo.minutos_dia, { emitEvent: false });
-        this.observaciones.setValue(dataDiaEquipo.observaciones, { emitEvent: false });
-        this.coste_dia.setValue(dataDiaEquipo.costo_dia, { emitEvent: false });
-
-        const fechaRaw =
-          dataDiaEquipo.fechaRegistroGlobal ||
-          dataDiaEquipo.fecha ||
-          (row.desagregadosCompleto && row.desagregadosCompleto[0]?.fecha);
-
-        this.fechaRegistroGlobal.setValue(fechaRaw ? this.formatearFechaInput(fechaRaw) : '', { emitEvent: false });
-
-        // Parsear la estructura mediante método común
-        this.cargarDetalleTiempos(dataDiaEquipo.horas_detalle, true);
-      } else {
-        this.limpiarCamposDesagregado();
-        this.fechaRegistroGlobal.setValue('', { emitEvent: false });
-      }
-
-      this.calcularTotalesYSaldos(i);
+    if (row.tipo === 'MES' && row.valorMensual) {
+      this.cargarDesagregadoEnForm(row.valorMensual, 'MES', Number(row.precio_unitario) || 0);
     }
-    // 4. CASO MES
-    else if (row.tipo === 'MES') {
-      this.coste_unitario.setValue(row.precio_unitario, { emitEvent: false });
-      this.unidad.setValue(row.unidad, { emitEvent: false });
-      this.tiempo_programado.setValue(row.cantidad, { emitEvent: false });
-
-      const dataDiaEquipo = row.valorMensual;
-
-      if (dataDiaEquipo) {
-        this.id_desagregado.setValue(dataDiaEquipo.id_desagregado, { emitEvent: false });
-        this.horas_dia.setValue(dataDiaEquipo.horas_dia, { emitEvent: false });
-        this.minutos_dia.setValue(dataDiaEquipo.minutos_dia, { emitEvent: false });
-        this.observaciones.setValue(dataDiaEquipo.observaciones, { emitEvent: false });
-        this.coste_dia.setValue(dataDiaEquipo.costo_dia, { emitEvent: false });
-
-        this.cargarDetalleTiempos(dataDiaEquipo.horas_detalle, true);
-      } else {
-        this.limpiarCamposDesagregado();
-      }
-
-      this.calcularTotalesYSaldos(i);
-    }
-    // 5. CASO DIA / H-M
-    else if (row.tipo === 'DIA' || row.tipo === 'H-M') {
-      if (row.tipo === 'DIA') {
-        this.horas_dia.disable({ emitEvent: false });
-      } else {
-        this.horas_dia.enable({ emitEvent: false });
-      }
-      this.limpiarCamposDesagregado();
-    }
-
+    this.actualizarEstadoObservaciones();
+    this.calcularSaldo();
     this.subcontratoEditado = false;
 
-    if (this.selFilPlan !== null) {
-      await this.cambioDetalle();
-    }
-
-    if (this.tiempos.value.length) {
-      this.observaciones.enable({ emitEvent: false });
-    }
-
+    await this.cambioDetalle();
     this.buscando = false;
   }
 
+  cargarDatosHoras(row: any, i: number) {
+    const dataDia = row.planilla?.[this.celdaSel[1]]; // Si tiene celda seleccionada
+    // O si es la data completa de la fila:
+    // const dataDia = row.desagregadosCompleto?.[0];
+
+    if (dataDia && dataDia.horas_detalle) {
+      const filas = dataDia.horas_detalle.split('/');
+      filas.forEach((fila: string) => {
+        const [inicio, fin, tiempo, idPartida] = fila.split('|');
+
+        // Al crear el grupo, nos aseguramos de ponerle todos los campos
+        const grupoControles = this.fb.group({
+          inicio: [inicio || ''],
+          fin: [fin || ''],
+          fechaInicio: [''],
+          fechaFin: [''],
+          tiempo: [Number(tiempo) || 0],
+          idPartida: [idPartida || ''],
+          idRegActividad: ['']
+        });
+
+        this.tiempos.push(grupoControles);
+      });
+    }
+  }
+
+  cargarDatosGlobales(row: any, i: number) {
+    const dataGlobal = row.desagregadosCompleto?.find((d: any) => d.id_desagregado) || null;
+
+    if (dataGlobal) {
+      this.id_desagregado.setValue(dataGlobal.id_desagregado);
+      this.horas_dia.setValue(Number(dataGlobal.horas_dia) || 0);
+      this.minutos_dia.setValue(Number(dataGlobal.minutos_dia) || 0);
+      this.coste_dia.setValue(Number(dataGlobal.costo_dia) || 0);
+      this.observaciones.setValue(dataGlobal.observaciones || '');
+      this.fechaRegistroGlobal.setValue(dataGlobal.fechaRegistroGlobal || '', { emitEvent: false });
+
+      this.tiempos.clear();
+
+      if (dataGlobal.horas_detalle) {
+        const filas = dataGlobal.horas_detalle.split('/');
+        filas.forEach((fila: string) => {
+          const [fechaInicio, fechaFin, dias, idPartida] = fila.split('|');
+
+          const grupoControles = this.fb.group({
+            inicio: [''],
+            fin: [''],
+            fechaInicio: [fechaInicio || ''],
+            fechaFin: [fechaFin || ''],
+            tiempo: [dias || 0],
+            idPartida: [idPartida || ''],
+            idRegActividad: [''],
+            cantidad: [1],
+            parcial: [0]
+          });
+
+          this.tiempos.push(grupoControles);
+        });
+      }
+    }
+  }
+
+  validarFechasPeriodo(index: number) {
+    const grupo = this.tiempos.at(index) as FormGroup;
+    const inicio = grupo.get('fechaInicio')?.value;
+    const fin = grupo.get('fechaFin')?.value;
+
+    if (!inicio || !fin) return;
+
+    const fInicio = new Date(inicio).getTime();
+    const fFin = new Date(fin).getTime();
+
+    if (fInicio > fFin) {
+      grupo.setErrors({ ...grupo.errors, fechaInvalida: true });
+      grupo.get('tiempo')?.setValue(0, { emitEvent: false });
+    } else {
+      const errores = { ...grupo.errors };
+      delete errores['fechaInvalida'];
+      grupo.setErrors(Object.keys(errores).length ? errores : null);
+
+      // Calcular días
+      const diffTime = Math.abs(fFin - fInicio);
+      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+      grupo.get('tiempo')?.setValue(diffDays, { emitEvent: false });
+    }
+
+    if (this.tiempos.value.length) {
+      this.actualizarTiempoUtilizado();
+    }
+  }
+
   private limpiarFormularioDetalle(): void {
+    this.regsActividadHuerfanos = [];
+    this.totalManual = false;
     this.formDesagregado.reset(undefined, { emitEvent: false });
     this.id_desagregado.setValue(null, { emitEvent: false });
     this.horas_dia.setValue(null, { emitEvent: false });
@@ -2555,52 +2620,53 @@ export class SubcontratosComponent implements OnInit {
 
   validarFila(group: AbstractControl): ValidationErrors | null {
     const g = group as FormGroup;
-    const tipo = this.tipoSeleccionado;
+    const tipo = this.tipoActivo;
 
-    // Extraer valores según el tipo
-    const inicio = (tipo === 'MES' || tipo === 'GLOBAL') ? g.get('fechaInicio')?.value : g.get('inicio')?.value;
-    const fin = (tipo === 'MES' || tipo === 'GLOBAL') ? g.get('fechaFin')?.value : g.get('fin')?.value;
-
-    if (!inicio || !fin) return null;
-
-    // Lógica para H-M y DIA (Horas)
-    if (tipo !== 'MES' && tipo !== 'GLOBAL') {
-      const toMin = (t: string) => {
-        const [h, m] = t.split(':').map(Number);
-        return h * 60 + m;
-      };
-      const nIni = toMin(inicio);
-      const nFin = toMin(fin);
-
-      if (nIni >= nFin) return { inicioMayor: true };
-
-      // Buscar solapamiento en el array
-      const indexActual = this.tiempos.controls.findIndex(c => c === g);
-      const hayChoque = this.tiempos.controls.some((control, i) => {
-        if (i === indexActual) return false;
-        const fI = control.get('inicio')?.value;
-        const fF = control.get('fin')?.value;
-        if (fI && fF) {
-          const eIni = toMin(fI);
-          const eFin = toMin(fF);
-          return nIni < eFin && nFin > eIni;
-        }
-        return false;
-      });
-
-      return hayChoque ? { solapamiento: true } : null;
+    if (tipo === 'GLOBAL') {
+      return Number(g.get('cantidad')?.value) < 0 ? { cantidadInvalida: true } : null;
     }
 
-    // Lógica para MES y GLOBAL (Fechas)
-    const dIni = new Date(inicio).getTime();
-    const dFin = new Date(fin).getTime();
+    const idxActual = this.tiempos.controls.indexOf(g);
 
-    if (dIni >= dFin) return { fechaInvalida: true };
+    if (tipo === 'MES') {
+      const ini = g.get('fechaInicio')?.value;
+      const fin = g.get('fechaFin')?.value;
+      if (!ini || !fin) return null;
+      if (ini > fin) return { fechaInvalida: true };
 
-    return null;
+      const dias = this.calendarioFiltrado?.dias || [];
+      if (dias.length) {
+        const min = String(dias[0].fecha).split('T')[0];
+        const max = String(dias[dias.length - 1].fecha).split('T')[0];
+        if (ini < min || fin > max) return { fechaFueraDeRango: true };
+      }
+      const choque = this.tiempos.controls.some((c, i) => {
+        if (i === idxActual) return false;
+        const fI = c.get('fechaInicio')?.value, fF = c.get('fechaFin')?.value;
+        return !!fI && !!fF && ini <= fF && fin >= fI;
+      });
+      return choque ? { solapamiento: true } : null;
+    }
+
+    // H-M y DIA
+    const ini = g.get('inicio')?.value;
+    const fin = g.get('fin')?.value;
+    if (!ini || !fin) return null;
+    const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+    const a = toMin(ini), b = toMin(fin);
+    if (a >= b) return { inicioMayor: true };
+
+    const choque = this.tiempos.controls.some((c, i) => {
+      if (i === idxActual) return false;
+      const fI = c.get('inicio')?.value, fF = c.get('fin')?.value;
+      return !!fI && !!fF && a < toMin(fF) && b > toMin(fI);
+    });
+    return choque ? { solapamiento: true } : null;
   }
 
   private limpiarCamposDesagregado() {
+    this.regsActividadHuerfanos = [];
+    this.totalManual = false;
     this.id_desagregado.setValue(null, { emitEvent: false });
     this.horas_dia.setValue(0, { emitEvent: false });
     this.minutos_dia.setValue(0, { emitEvent: false });
@@ -2636,98 +2702,34 @@ export class SubcontratosComponent implements OnInit {
 
   async seleccionCelda(i: number, j: number) {
     this.selFilPlan = i;
+    if (this.evitandoDobleEjecucion) return;
 
-    if (this.evitandoDobleEjecucion) {
-      return;
+    const fila = this.tablaPlanilla[i];
+    if (!fila || fila.tipo === 'MES') return;
+    if (this.celdaSel[0] === i && this.celdaSel[1] === j) return;
+
+    if (this.subcontratoEditado) {
+      this.evitandoDobleEjecucion = true;
+      try { await this.guardarActualizarCambiosDesagregado(true); }
+      finally { this.evitandoDobleEjecucion = false; }
     }
 
-    const filaActual = this.tablaPlanilla[i];
-    if (!filaActual) return;
+    this.buscando = true;
+    this.tipoSeleccionado = fila.tipo;
+    this.celdaSel = [i, j];
+    this.ctxEdicion = { idxFila: i, idxDia: j, tipo: fila.tipo };
 
-    const tipoFila = filaActual.tipo;
+    this.limpiarCamposDesagregado();
+    this.tiempos.clear({ emitEvent: false });
+    this.cargarCabeceraFila(fila);
 
-    if (tipoFila === 'GLOBAL' || tipoFila === 'MES') {
-      return;
-    }
+    const dataDia = fila.planilla?.[j];
+    if (dataDia) this.cargarDesagregadoEnForm(dataDia, fila.tipo, Number(fila.precio_unitario) || 0);
 
-    this.tipoSeleccionado = tipoFila;
-
-    if (this.celdaSel[0] !== i || this.celdaSel[1] !== j) {
-      if (this.subcontratoEditado) {
-        this.evitandoDobleEjecucion = true;
-        await this.guardarActualizarCambiosDesagregado(true);
-        this.evitandoDobleEjecucion = false;
-      }
-
-      this.buscando = true;
-      this.celdaSel = [i, j];
-
-      this.id_desagregado.reset();
-      this.horas_dia.reset();
-      this.minutos_dia.reset();
-      this.coste_dia.reset();
-      this.observaciones.reset();
-
-      this.tiempos.clear({ emitEvent: false });
-
-      const pu = Number(filaActual.precio_unitario || 0);
-      this.coste_unitario.setValue(pu, { emitEvent: false });
-      this.unidad.setValue(filaActual.unidad, { emitEvent: false });
-      this.tiempo_programado.setValue(filaActual.cantidad, { emitEvent: false });
-
-      const dataDiaEquipo = filaActual.planilla?.[j];
-
-      if (dataDiaEquipo) {
-        // 1. Reconstruir FormArray usando el formato (cantidad | pu | parcial | idPartida)
-        if (dataDiaEquipo.horas_detalle && dataDiaEquipo.horas_detalle.trim() !== '') {
-          const filas = dataDiaEquipo.horas_detalle.split('/');
-          const regActividadesArr = (dataDiaEquipo.reg_actividades || '').split('/');
-
-          filas.forEach((filaStr: string, index: number) => {
-            const [cant, precioU, parc, idPart] = filaStr.split('|');
-            const cantidadNum = Number(cant || 0);
-            const parcialNum = Number(parc || (cantidadNum * pu));
-            const idRegActividadFila = regActividadesArr[index] || '';
-
-            const grupoControles = this.fb.group({
-              cantidad: [cantidadNum],
-              parcial: [parcialNum],
-              idPartida: [idPart || ''],                 // <-- nuevo
-              idRegActividad: [idRegActividadFila]        // <-- nuevo
-            });
-
-            this.tiempos.push(grupoControles);
-          });
-        }
-
-        // 2. Settear valores traídos de la base de datos
-        this.id_desagregado.setValue(dataDiaEquipo.id_desagregado, { emitEvent: false });
-        this.horas_dia.setValue(dataDiaEquipo.horas_dia, { emitEvent: false });
-        this.minutos_dia.setValue(dataDiaEquipo.minutos_dia, { emitEvent: false });
-        this.observaciones.setValue(dataDiaEquipo.observaciones, { emitEvent: false });
-        this.coste_dia.setValue(dataDiaEquipo.costo_dia, { emitEvent: false });
-
-        // 3. Recalcular acumulados del equipo/subcontrato
-        let total = 0;
-        if (Array.isArray(filaActual.desagregadosCompleto)) {
-          filaActual.desagregadosCompleto.forEach((ele: any) => {
-            total += Number(ele.horas_dia || 0);
-          });
-        }
-        this.tiempo_utilizado.setValue(total, { emitEvent: false });
-        this.saldo_utilizar.setValue((Number(this.tiempo_programado.value) || 0) - total, { emitEvent: false });
-      }
-
-      // 4. Sincronizar estado del campo observaciones y totales finales
-      this.actualizarEstadoObservaciones();
-
-      if (this.tiempos.length > 0) {
-        this.actualizarTotalesDia();
-      }
-
-      this.subcontratoEditado = false;
-      this.buscando = false;
-    }
+    this.actualizarEstadoObservaciones();
+    this.calcularSaldo();
+    this.subcontratoEditado = false;
+    this.buscando = false;
   }
 
   esFechaGlobalRegistrada(row: any, diaCalendario: any): boolean {
@@ -2746,76 +2748,50 @@ export class SubcontratosComponent implements OnInit {
   actualizarEstadoObservaciones() {
     const observacionesControl = this.formDesagregado.get('observaciones');
 
-    if (this.tiempos.length > 0) {
-      observacionesControl?.enable();
-    } else {
-      observacionesControl?.disable();
-    }
+    if (this.tiempos.length > 0 || this.totalManual) observacionesControl?.enable();
+    else observacionesControl?.disable();
   }
 
   agregarTiempo() {
-    const tiempoForm = this.fb.group({
-      cantidad: [0],
-      parcial: [0],
-      idPartida: [''],
-      idRegActividad: ['']
-    });
-    this.tiempos.push(tiempoForm);
-
-    this.subcontratoEditado = true;
+    this.totalManual = false;
+    const pu = Number(this.coste_unitario.value) || 0;
+    this.tiempos.push(this.crearGrupoTiempo({ precio: pu }));
     this.actualizarEstadoObservaciones();
+    this.actualizarTiempoUtilizado();
   }
 
-  private calcularMontoFila(tiempoValue: any): number {
-    return Number(tiempoValue?.cantidad) || 0;
+  // private calcularMontoFila(tiempoValue: any): number {
+  //   return Number(tiempoValue?.cantidad) || 0;
+  // }
+
+  private async eliminarRegActividad(idReg: any, targetRow: any, fecha: string, idDesagregado: any) {
+    await this.equiposServiciosService.guardarMovimientoSaldo({
+      accion: 'ELIMINAR', id_reg: Number(idReg), indice: 0, tipo: 4, fecha, monto_registro: 0,
+      id_equipo: targetRow.id_subcontrato, id_desagregado: idDesagregado || 0, id_proyecto: this.id_proyecto
+    });
   }
-  async eliminarTiempo(idx: number) {
-    const fg = this.tiempos.at(idx) as FormGroup;
-    const idRegExistente = fg.get('idRegActividad')?.value;
 
-    // Verificar si OTRA fila del FormArray sigue usando el mismo idRegActividad
-    const otrasFilasConMismoRegistro = this.tiempos.controls.filter((control, i) => {
-      if (i === idx) return false;
-      const otroId = (control as FormGroup).get('idRegActividad')?.value;
-      return idRegExistente && String(otroId || '') === String(idRegExistente);
-    }).length;
+  async eliminarTiempo(index: number) {
+    const idReg = (this.tiempos.at(index) as FormGroup).get('idRegActividad')?.value;
+    const compartido = this.tiempos.controls.some((c, i) =>
+      i !== index && idReg && String(c.get('idRegActividad')?.value || '') === String(idReg));
 
-    // Solo eliminar en BD si esta es la ÚLTIMA fila que referencia ese registro
-    if (idRegExistente && otrasFilasConMismoRegistro === 0) {
-      const targetIndex = this.celdaSel[0] ?? this.selFilPlan;
-      const diaSeleccionado = this.calendarioFiltrado?.dias?.[this.celdaSel[1]];
-      const targetRow = this.tablaPlanilla[targetIndex];
-      const fechaPayload = diaSeleccionado?.fecha;
-      const idDesagregado = this.id_desagregado.value;
-
+    if (idReg && !compartido && this.ctxEdicion) {
+      const ctx = this.ctxEdicion;
       try {
         this.mostrar_carga_todo = true;
-        await this.equiposServiciosService.guardarMovimientoSaldo({
-          accion: 'ELIMINAR',
-          id_reg: Number(idRegExistente),
-          indice: 0,
-          tipo: 4,
-          fecha: fechaPayload,
-          monto_registro: 0,
-          id_equipo: targetRow.id_subcontrato,
-          id_desagregado: idDesagregado || 0,
-          id_proyecto: this.id_proyecto
-        });
-      } catch (error) {
-        console.error('Error al eliminar registro de actividad vinculado:', error);
+        await this.eliminarRegActividad(idReg, this.tablaPlanilla[ctx.idxFila], this.fechaContexto(ctx), this.id_desagregado.value);
+      } catch (e) {
+        console.error(e);
         SwalService.error();
         this.mostrar_carga_todo = false;
         return;
       }
       this.mostrar_carga_todo = false;
     }
-    // Si otrasFilasConMismoRegistro > 0, NO se toca BD: el registro sigue vivo para las otras filas
-
-    this.tiempos.removeAt(idx);
-
-    this.subcontratoEditado = true;
+    this.tiempos.removeAt(index);
     this.actualizarEstadoObservaciones();
-    this.actualizarTotalesDia();
+    this.refrescarFilas();
   }
   // Llama a la función al cargar la información inicial o resetear el formulario
   cargarDatosDesagregado(data: any) {
@@ -2825,26 +2801,86 @@ export class SubcontratosComponent implements OnInit {
     this.subcontratoEditado = false; // <-- Restablece a false tras la carga inicial
   }
 
-  calcularTiempo(idx: number) {
-    const control = this.tiempos.at(idx);
-    if (!control) return;
+  calcularTiempo(index: number) {
+    const tiempoControl = this.tiempos.at(index) as FormGroup;
+    if (!tiempoControl) return;
 
-    const cantidadNueva = Number(control.get('cantidad')?.value || 0);
-    const parcialAnterior = Number(control.get('parcial')?.value || 0);
-    const pu = Number(this.formDesagregado.get('coste_unitario')?.value || 0);
+    const tipo = this.tipoSeleccionado;
 
-    const parcialNuevo = cantidadNueva * pu;
-
-    // Actualizamos el control del parcial en la fila
-    control.patchValue({ parcial: parcialNuevo }, { emitEvent: false });
-
-    // Si el valor cambia respecto al guardado, marcamos como editado
-    if (parcialNuevo !== parcialAnterior) {
-      this.subcontratoEditado = true;
+    // Si es MES o GLOBAL, derivamos a su respectivo cálculo
+    if (tipo === 'MES') {
+      this.validarFechasPeriodo(index);
+      return;
+    }
+    if (tipo === 'GLOBAL') {
+      this.calcularCantidad(index);
+      return;
     }
 
-    // Recalculamos totales globales del día
-    this.actualizarTotalesDia();
+    const inicio = tiempoControl.get('inicio')?.value;
+    const fin = tiempoControl.get('fin')?.value;
+
+    if (inicio && fin) {
+      const [hI, mI] = inicio.split(':').map(Number);
+      const [hF, mF] = fin.split(':').map(Number);
+
+      const minutosInicio = (hI * 60) + mI;
+      const minutosFin = (hF * 60) + mF;
+
+      let errores: any = {};
+
+      // 1. Validar que la hora fin sea mayor a la hora inicio
+      if (minutosFin <= minutosInicio) {
+        errores.inicioMayor = true;
+        tiempoControl.get('tiempo')?.setValue(0, { emitEvent: false });
+      } else {
+        // 2. Validar solapamiento con las demás filas
+        const haySolapamiento = this.tiempos.controls.some((ctrl, i) => {
+          if (i === index) return false; // Ignorar la fila actual
+          const iVal = ctrl.get('inicio')?.value;
+          const fVal = ctrl.get('fin')?.value;
+
+          if (iVal && fVal) {
+            const [hI2, mI2] = iVal.split(':').map(Number);
+            const [hF2, mF2] = fVal.split(':').map(Number);
+            const ini2 = (hI2 * 60) + mI2;
+            const fin2 = (hF2 * 60) + mF2;
+
+            // Fórmula de solapamiento: (InicioA < FinB) && (FinA > InicioB)
+            return (minutosInicio < fin2 && minutosFin > ini2);
+          }
+          return false;
+        });
+
+        if (haySolapamiento) {
+          errores.solapamiento = true;
+          tiempoControl.get('tiempo')?.setValue(0, { emitEvent: false });
+        } else {
+          // 3. Si todo está correcto, calculamos el tiempo
+          const totalMinutos = minutosFin - minutosInicio;
+          tiempoControl.get('tiempo')?.setValue(totalMinutos, { emitEvent: false });
+
+          if (tipo === 'H-M') {
+            const horas = Number((totalMinutos / 60).toFixed(5));
+            const pu = Number(this.coste_unitario.value) || 0;
+            tiempoControl.get('cantidad')?.setValue(horas, { emitEvent: false });
+            tiempoControl.get('parcial')?.setValue(Number((horas * pu).toFixed(5)), { emitEvent: false });
+          }
+        }
+      }
+
+      // Aplicamos los errores al control (si es que hay)
+      tiempoControl.setErrors(Object.keys(errores).length ? errores : null);
+
+      // Forzamos la detección de cambios para que el HTML pinte el rojo de inmediato
+      tiempoControl.updateValueAndValidity({ emitEvent: true });
+
+    } else {
+      tiempoControl.get('tiempo')?.setValue(0, { emitEvent: false });
+    }
+
+    // Actualizamos los totales finales
+    this.actualizarTiempoUtilizado();
   }
 
   actualizarTotalesDia() {
@@ -2861,76 +2897,22 @@ export class SubcontratosComponent implements OnInit {
       coste_dia: totalCosto
     });
   }
+
   async eliminarDesagregado() {
     try {
-      const idxFila = this.celdaSel?.[0] ?? this.selFilPlan;
-      const filaActual = this.tablaPlanilla?.[idxFila];
+      const ctx = this.ctxEdicion;
       const idEliminar = this.id_desagregado.value;
-
-      if (!filaActual || !idEliminar) {
-        console.warn('No hay registro o desagregado seleccionado para eliminar.');
-        return;
-      }
+      if (!ctx || !idEliminar) return;
 
       const sw = await SwalService.confirm('¿Estás seguro?', 'Se eliminará el registro seleccionado');
       if (!sw.isConfirmed) return;
 
       this.mostrar_carga_todo = true;
-
-      // NUEVO: eliminar primero los registros vinculados en top_registro_monto_actividades
-      const diaSeleccionado = this.calendarioFiltrado?.dias?.[this.celdaSel?.[1]];
-      const fechaPayload = diaSeleccionado?.fecha;
-      await this.eliminarTodosRegistrosActividades(idEliminar, filaActual, fechaPayload);
-
-      // 1. Llamada al servicio correcto de subcontratos
-      const resp = await this.subcontratosService.eliminarDesagregadoSubcontrato({
-        id_desagregado: idEliminar,
-      });
-
-      if (resp[0]?.mensaje === '1') {
-        // 2. Limpiar FormArray de tiempos
-        this.tiempos.clear({ emitEvent: false });
-
-        // 3. Sincronizar la matriz local de la planilla e inmutabilidad
-        const rowClonada = { ...filaActual };
-
-        // Quitar de la celda de la matriz diaria
-        if (this.celdaSel?.[1] !== undefined) {
-          const planillaCopy = [...(rowClonada.planilla || [])];
-          planillaCopy[this.celdaSel[1]] = null;
-          rowClonada.planilla = planillaCopy;
-        }
-
-        // Quitar del acumulado global de la fila
-        rowClonada.desagregadosCompleto = (rowClonada.desagregadosCompleto || []).filter(
-          (item: any) => item.id_desagregado !== idEliminar
-        );
-
-        this.tablaPlanilla[idxFila] = rowClonada;
+      const ok = await this.borrarDesagregadoCtx(ctx, idEliminar);
+      if (ok) {
         this.tablaPlanilla = [...this.tablaPlanilla];
-
-        // 4. Limpiar campos del formulario
-        this.id_desagregado.setValue('', { emitEvent: false });
-        this.minutos_dia.setValue(0, { emitEvent: false });
-        this.horas_dia.setValue(0, { emitEvent: false });
-        this.coste_dia.setValue(0, { emitEvent: false });
-        this.observaciones.setValue('', { emitEvent: false });
-
-        if (this.fechaRegistroGlobal) {
-          this.fechaRegistroGlobal.setValue('', { emitEvent: false });
-        }
-
-        // 5. Reinstaurar estados de UI y saldos de la fila
-        this.actualizarEstadoObservaciones();
-        this.calcularSaldo();
-
         this.subcontratoEditado = false;
-
-        this.toaster.success('Se eliminó con éxito', 'Éxito', {
-          closeButton: false,
-          positionClass: 'toast-bottom-right',
-          timeOut: 4000,
-        });
+        this.toaster.success('Se eliminó con éxito', 'Éxito', { closeButton: false, positionClass: 'toast-bottom-right', timeOut: 4000 });
       } else {
         SwalService.error();
       }
@@ -3102,8 +3084,13 @@ export class SubcontratosComponent implements OnInit {
     this.subcontratoEditado = true;
   }
 
-  private calcularMontoFilaSubcontrato(tiempoValue: any): number {
-    return Number(tiempoValue?.cantidad) || 0;
+  private calcularMontoFilaSubcontrato(v: any): number {
+    const tipo = this.tipoActivo;
+    if (tipo === 'GLOBAL') return Number(v?.cantidad) || 0;
+    const t = Number(v?.tiempo) || 0;
+    if (tipo === 'H-M') return Number((t / 60).toFixed(5));
+    if (tipo === 'DIA') return t > 0 ? 1 : 0;
+    return t; // MES: días
   }
 
   private async sincronizarRegistrosActividades(
@@ -3221,16 +3208,698 @@ export class SubcontratosComponent implements OnInit {
         });
       }
     }
+    await this.purgarRegsHuerfanos(idDesagregado, targetRow, fechaPayload);
   }
 
 
 
   get todasFilasValidasParaVincular(): boolean {
     if (!this.tiempos.length) return false;
-
+    const tipo = this.tipoSeleccionado;
     return this.tiempos.controls.every((fg: any) => {
-      const cantidad = Number(fg.get('cantidad')?.value || 0);
-      return cantidad > 0;
+      if (!fg.valid) return false;
+      if (tipo === 'GLOBAL') return Number(fg.get('cantidad')?.value) > 0;
+      if (tipo === 'MES') return !!fg.get('fechaInicio')?.value && !!fg.get('fechaFin')?.value;
+      return !!fg.get('inicio')?.value && !!fg.get('fin')?.value;
     });
+  }
+
+  private escucharCambioTipo(form: FormGroup) {
+    form.get('tipo')?.valueChanges.subscribe((nuevoTipo: string) => {
+      const idFila = form.get('id_fila')?.value;
+      const indRep = form.get('ind_rep')?.value;
+      if (idFila == null) return;
+
+      // 1) hermanos dentro del modal
+      this.obtenerFormsHermanos(idFila, indRep).forEach(ctrl => {
+        if (ctrl !== form) ctrl.get('tipo')?.setValue(nuevoTipo, { emitEvent: false });
+      });
+
+      // 2) hermanos en otros subcontratos (no se muta la tabla; se guarda copia para persistir al actualizar)
+      this.obtenerHermanosTabla(idFila, indRep).forEach(ele => {
+        const i = this.subcontratosSincronizadosGlobal.findIndex(x => x.id_subcontrato === ele.id_subcontrato);
+        if (ele.tipo === nuevoTipo) {
+          if (i !== -1) this.subcontratosSincronizadosGlobal.splice(i, 1);
+          return;
+        }
+        const copia = { ...ele, tipo: nuevoTipo };
+        if (i !== -1) this.subcontratosSincronizadosGlobal[i] = copia;
+        else this.subcontratosSincronizadosGlobal.push(copia);
+      });
+    });
+  }
+
+  private normalizarTiposHermanos() {
+    // 1) Forzar que todos los FormArray del mismo id_fila/ind_rep compartan el tipo del primero
+    const grupos = new Map<string, any>();
+
+    this.subcontratos.controls.forEach(ctrl => {
+      const key = `${ctrl.get('id_fila')?.value}_${ctrl.get('ind_rep')?.value}`;
+      if (!grupos.has(key)) {
+        grupos.set(key, ctrl.get('tipo')?.value);
+      } else {
+        const tipoForzado = grupos.get(key);
+        const actual = ctrl.get('tipo')?.value;
+        if (actual !== tipoForzado) {
+          ctrl.get('tipo')?.setValue(tipoForzado);
+        }
+      }
+    });
+
+    // 2) Alinear la tabla completa con lo mismo
+    this.tablaSubcontratosCompleto.forEach(ele => {
+      const key = `${ele.id_fila}_${ele.ind_rep}`;
+      if (grupos.has(key)) {
+        ele.tipo = grupos.get(key);
+      }
+    });
+  }
+
+  obtenerPrecioRequerimiento(req: any, nroprov: any): number {
+    switch (Number(nroprov)) {
+      case 1: return Number(req.preciosol1) || 0;
+      case 2: return Number(req.preciosol2) || 0;
+      case 3: return Number(req.preciosol3) || 0;
+      default: return 0;
+    }
+  }
+
+  cambiarDecimales(valor: number) {
+    this.decimalesVisualizacion = Number(valor);
+  }
+
+
+  validarTopeInput(equipoFormGroup: AbstractControl) {
+    const control = equipoFormGroup.get('cantidad');
+    if (!control || control.disabled) return;
+
+    const idFila = equipoFormGroup.get('id_fila')?.value;
+    const indRep = equipoFormGroup.get('ind_rep')?.value;
+    const cantidadIngresada = Number(control.value) || 0;
+
+    // 1. Obtener la cantidad total requerida (del array de requerimientos)
+    const requerimiento = this.tablaRequerimientos.find(
+      req => Number(req.idfila) === Number(idFila) && Number(req.indrep) === Number(indRep)
+    );
+    const cantidadRequerida = Number(requerimiento?.cantidad) || 0;
+
+    // 2. Calcular lo ya consumido por OTROS registros (hermanos ya guardados en BD)
+    const idSubcontratoActual = equipoFormGroup.get('id_subcontrato')?.value;
+    const yaConsumidoBD = this.tablaSubcontratosCompleto
+      .filter(sub =>
+        Number(sub.id_fila) === Number(idFila) &&
+        Number(sub.ind_rep) === Number(indRep) &&
+        Number(sub.id_subcontrato) !== Number(idSubcontratoActual) // Excluir el actual
+      )
+      .reduce((sum, sub) => sum + (Number(sub.cantidad) || 0), 0);
+
+    // 3. Calcular lo ingresado en el formulario por otros controles del mismo requerimiento
+    const yaConsumidoFormulario = this.subcontratos.controls
+      .filter(ctrl => ctrl !== equipoFormGroup) // Excluir el control actual
+      .filter(ctrl =>
+        Number(ctrl.get('id_fila')?.value) === Number(idFila) &&
+        Number(ctrl.get('ind_rep')?.value) === Number(indRep)
+      )
+      .reduce((sum, ctrl) => sum + (Number(ctrl.get('cantidad')?.value) || 0), 0);
+
+    // 4. Calcular el tope máximo permitido
+    const topeMaximo = cantidadRequerida - yaConsumidoBD - yaConsumidoFormulario;
+
+    // 5. Validar
+    if (cantidadIngresada > topeMaximo) {
+      control.setErrors({ ...control.errors, excedeTope: topeMaximo.toFixed(2) });
+    } else {
+      const errores = { ...control.errors };
+      delete errores['excedeTope'];
+      control.setErrors(Object.keys(errores).length ? errores : null);
+    }
+  }
+
+
+
+  private tipoPorUnidad(unidad: any): string {
+    const u = String(unidad ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[\s.\-_]/g, '').toUpperCase();
+    if (['HM', 'HORA', 'HORAS', 'HR', 'HRS'].includes(u)) return 'H-M';
+    if (['DIA', 'DIAS', 'DIARIO'].includes(u)) return 'DIA';
+    if (['MES', 'MESES', 'MENSUAL'].includes(u)) return 'MES';
+    return 'GLOBAL';
+  }
+
+  obtenerHermanosTabla(idfila: any, indrep: any, idgrupo?: any): any[] {
+    return this.tablaSubcontratosCompleto.filter(e =>
+      Number(e.id_fila) === Number(idfila) &&
+      Number(e.ind_rep) === Number(indrep) &&
+      (idgrupo === undefined || Number(e.id_grupo) === Number(idgrupo))
+    );
+  }
+
+  private obtenerFormsHermanos(idFila: any, indRep: any): FormGroup[] {
+    return this.subcontratos.controls.filter((c: any) =>
+      Number(c.get('id_fila')?.value) === Number(idFila) &&
+      Number(c.get('ind_rep')?.value) === Number(indRep)
+    ) as FormGroup[];
+  }
+
+  public itemTieneDesagregados(idFila: any, indRep: any): boolean {
+    const enTabla = this.obtenerHermanosTabla(idFila, indRep)
+      .some(e => (e.desagregadosCompleto || []).length > 0 || Number(e.tiempo_registrado) > 0);
+    const enModal = this.obtenerFormsHermanos(idFila, indRep)
+      .some(f => (f.get('desagregadosCompleto')?.value || []).length > 0);
+    return enTabla || enModal;
+  }
+
+  tipoInicialRequerimiento(idfila: any, indrep: any, unidad: string, idgrupo: any): string {
+    const hermanos = this.obtenerHermanosTabla(idfila, indrep, idgrupo);
+    if (hermanos.length) return hermanos[0].tipo || 'H-M';
+    const u = (unidad || '').toUpperCase();
+    if (u === 'HM' || u === 'H-M' || u === 'HORA') return 'H-M';
+    if (u === 'DIA') return 'DIA';
+    if (u === 'MES') return 'MES';
+    return 'GLOBAL'; // PROPIA
+  }
+
+  saldoRequerimiento(row: any): number {
+    if (!row) return 0;
+    const requerida = Number(row.cantidad) || 0;
+    const g = this.tablaRegActividades[this.filSelRegAct]?.idgrupo ?? row.idgrupo;
+
+    const enBD = this.tablaSubcontratosCompleto
+      .filter(ele =>
+        Number(ele.id_grupo) === Number(g) &&
+        Number(ele.id_registro) === Number(this.id_registro) &&
+        Number(ele.id_fila) === Number(row.idfila) &&
+        Number(ele.ind_rep) === Number(row.indrep) &&
+        ele.index_elemento !== 0)
+      .reduce((s, e) => s + (Number(e.cantidad) || 0), 0);
+
+    const enModal = this.subcontratos.controls
+      .filter(c => Number(c.get('id_fila')?.value) === Number(row.idfila) &&
+        Number(c.get('ind_rep')?.value) === Number(row.indrep))
+      .reduce((s, c) => s + (Number(c.get('cantidad')?.value) || 0), 0);
+
+    return Math.max(0, requerida - enBD - enModal);
+  }
+
+  // get requerimientosDisponibles(): any[] {
+  //   if (!Array.isArray(this.tablaRequerimientos)) return [];
+  //   return this.tablaRequerimientos
+  //     .map((row, index) => ({ ...row, indexOriginal: index, saldo: this.saldoRequerimiento(row) }))
+  //     .filter(row => row.saldo > 0);
+  // }
+
+  private hayExcesoTope(): boolean {
+    this.subcontratos.controls.forEach(c => this.validarTopeInput(c));
+    return this.subcontratos.controls.some(c => !!c.get('cantidad')?.errors?.['excedeTope']);
+  }
+
+  async cambioArea() {
+    this.mostrar_carga_todo = true;
+    setTimeout(async () => {
+      if (this.subcontratoEditado) {
+        this.evitandoDobleEjecucion = true;
+        await this.guardarActualizarCambiosDesagregado(true);
+        this.evitandoDobleEjecucion = false;
+      }
+      this.resetearSeleccionPlanilla();
+      this.calendarioFiltrado = this.calendario[this.mesSeleccionado];
+      const desagregados = await this.listarDesagregadosSubcontratos();
+      await this.filtrarPlanillaSubcontratos(desagregados);
+      this.mostrar_carga_todo = false;
+    }, 0);
+  }
+
+  marcarComoEditado(): void {
+    if (!this.buscando && this.ctxEdicion) this.subcontratoEditado = true;
+  }
+
+  private crearGrupoTiempo(v: any = {}): FormGroup {
+    return this.fb.group({
+      inicio: [v.inicio ?? ''],
+      fin: [v.fin ?? ''],
+      fechaInicio: [v.fechaInicio ?? ''],
+      fechaFin: [v.fechaFin ?? ''],
+      tiempo: [Number(v.tiempo) || 0],
+      cantidad: [Number(v.cantidad) || 0],
+      precio: [Number(v.precio) || 0],
+      parcial: [Number(v.parcial) || 0],
+      idPartida: [v.idPartida ?? ''],
+      idRegActividad: [v.idRegActividad ?? '']
+    }, { validators: [this.validarFila.bind(this)] });
+  }
+
+  private cargarCabeceraFila(row: any) {
+    this.coste_unitario.setValue(Number(row.precio_unitario) || 0, { emitEvent: false });
+    this.unidad.setValue(row.unidad, { emitEvent: false });
+    this.tiempo_programado.setValue(Number(row.cantidad) || 0, { emitEvent: false });
+  }
+
+  private cargarDesagregadoEnForm(data: any, tipo: string, pu: number) {
+    this.id_desagregado.setValue(data.id_desagregado, { emitEvent: false });
+    this.horas_dia.setValue(Number(data.horas_dia) || 0, { emitEvent: false });
+    this.minutos_dia.setValue(Number(data.minutos_dia) || 0, { emitEvent: false });
+    this.coste_dia.setValue(Number(data.costo_dia) || 0, { emitEvent: false });
+    this.observaciones.setValue(String(data.observaciones ?? ''), { emitEvent: false });
+
+    this.tiempos.clear({ emitEvent: false });
+    this.totalManual = tipo === 'H-M' && !String(data.horas_detalle || '').trim() && Number(data.horas_dia) > 0;
+
+    if (!data.horas_detalle) return;
+    const regs = String(data.reg_actividades || '').split('/');
+
+    String(data.horas_detalle).split('/').forEach((fila: string, i: number) => {
+      if (!fila.trim()) return;
+      const [v1, v2, v3, idPart] = fila.split('|');
+      const base: any = { idPartida: idPart || '', idRegActividad: regs[i] || '' };
+      if (tipo === 'GLOBAL') {
+        const c = Number(v1) || 0;
+        Object.assign(base, { cantidad: c, precio: pu, parcial: this.r5(c * pu) });
+      } else if (tipo === 'MES') {
+        Object.assign(base, { fechaInicio: (v1 || '').split('T')[0], fechaFin: (v2 || '').split('T')[0], tiempo: Number(v3) || 0 });
+      } else {
+        Object.assign(base, { inicio: v1 || '', fin: v2 || '', tiempo: Number(v3) || 0 });
+      }
+      this.tiempos.push(this.crearGrupoTiempo(base), { emitEvent: false });
+    });
+  }
+
+  private fechaContexto(ctx: { idxDia: number | null }): string | null {
+    const dias = this.calendarioFiltrado?.dias;
+    const d = ctx.idxDia === null ? dias?.[0] : dias?.[ctx.idxDia];
+    return d?.fecha ?? null;
+  }
+
+  private refrescarFilas() {
+    const tipo = this.tipoActivo;
+    const pu = Number(this.coste_unitario.value) || 0;
+
+    this.tiempos.controls.forEach(c => c.updateValueAndValidity({ emitEvent: false }));
+    this.tiempos.controls.forEach(c => {
+      const g = c as FormGroup;
+      if (tipo === 'GLOBAL') {
+        const cant = Math.max(Number(g.get('cantidad')?.value) || 0, 0);
+        g.patchValue({ precio: pu, parcial: this.r5(cant * pu) }, { emitEvent: false });
+        return;
+      }
+      let tiempo = 0;
+      if (!g.errors) {
+        if (tipo === 'MES') {
+          const ini = g.get('fechaInicio')?.value, fin = g.get('fechaFin')?.value;
+          if (ini && fin) {
+            tiempo = Math.round((new Date(fin + 'T00:00:00').getTime() - new Date(ini + 'T00:00:00').getTime()) / 86400000) + 1;
+          }
+        } else {
+          const ini = g.get('inicio')?.value, fin = g.get('fin')?.value;
+          if (ini && fin) {
+            const [hI, mI] = ini.split(':').map(Number);
+            const [hF, mF] = fin.split(':').map(Number);
+            tiempo = Math.max((hF * 60 + mF) - (hI * 60 + mI), 0);
+          }
+        }
+      }
+      g.get('tiempo')?.setValue(tiempo, { emitEvent: false });
+    });
+    this.actualizarTiempoUtilizado();
+  }
+
+  calcularCantidad(idx: number) { this.refrescarFilas(); }        // GLOBAL (PROPIA)
+
+  private filaConContenido(v: any, tipo: string): boolean {
+    if (tipo === 'GLOBAL') return Number(v?.cantidad) > 0;
+    if (tipo === 'MES') return !!v?.fechaInicio && !!v?.fechaFin;
+    return !!v?.inicio && !!v?.fin;
+  }
+
+  private serializarFila(v: any, tipo: string): string {
+    const part = v.idPartida ?? '';
+    if (tipo === 'GLOBAL') return `${Number(v.cantidad) || 0}|${Number(v.precio) || 0}|${Number(v.parcial) || 0}|${part}`;
+    if (tipo === 'MES') return `${v.fechaInicio}|${v.fechaFin}|${Number(v.tiempo) || 0}|${part}`;
+    return `${v.inicio}|${v.fin}|${Number(v.tiempo) || 0}|${part}`;
+  }
+
+  private async podarFilasVacias(tipo: string, targetRow: any, fecha: string) {
+    for (let k = this.tiempos.length - 1; k >= 0; k--) {
+      const v = this.tiempos.at(k).value;
+      if (this.filaConContenido(v, tipo)) continue;
+      const idReg = v.idRegActividad;
+      const compartido = this.tiempos.controls.some((c, i) =>
+        i !== k && idReg && String(c.get('idRegActividad')?.value || '') === String(idReg));
+      if (idReg && !compartido) await this.eliminarRegActividad(idReg, targetRow, fecha, this.id_desagregado.value);
+      this.tiempos.removeAt(k, { emitEvent: false });
+    }
+  }
+
+  private aplicarLocal(row: any, ctx: { idxDia: number | null; tipo: string }, obj: any, eliminar = false) {
+    const pu = Number(row.precio_unitario) || 0;
+    const comp = [...(row.desagregadosCompleto || [])];
+    const idx = comp.findIndex(d => String(d.id_desagregado) === String(obj.id_desagregado));
+    if (eliminar) { if (idx > -1) comp.splice(idx, 1); }
+    else if (idx > -1) comp[idx] = obj;
+    else comp.push(obj);
+    row.desagregadosCompleto = comp;
+
+    if (ctx.tipo === 'MES') {
+      row.valorMensual = eliminar ? null : obj;
+      row.arrayMes = this.evaluarGlobalMes(eliminar ? '' : obj.horas_detalle, 'MES');
+      row.total_hm = row.arrayMes.reduce((a: number, v: any) => a + (Number(v) || 0), 0);
+    } else {
+      const pl = [...(row.planilla || [])];
+      pl[ctx.idxDia as number] = eliminar ? null : obj;
+      row.planilla = pl;
+      row.total_hm = pl.reduce((a: number, d: any) => a + (Number(d?.horas_dia) || 0), 0);
+    }
+    row.parcial = row.total_hm * pu;
+    row.tiempo_registrado = this.calcularTotalDesagregado(row);
+    row.total_registrado = row.tiempo_registrado * pu;
+  }
+
+  private async borrarDesagregadoCtx(ctx: { idxFila: number; idxDia: number | null; tipo: string }, id: any): Promise<boolean> {
+    const targetRow = this.tablaPlanilla[ctx.idxFila];
+    const fecha = this.fechaContexto(ctx);
+    await this.eliminarTodosRegistrosActividades(id, targetRow, fecha);
+    const resp = await this.subcontratosService.eliminarDesagregadoSubcontrato({ id_desagregado: id });
+    if (resp[0]?.mensaje !== '1') return false;
+
+    this.aplicarLocal(targetRow, ctx, { id_desagregado: id }, true);
+    this.tiempos.clear({ emitEvent: false });
+    this.limpiarCamposDesagregado();
+    this.actualizarEstadoObservaciones();
+    this.calcularSaldo();
+    return true;
+  }
+  onVerDetalleChange() {
+    // Si ya hay un detalle seleccionado, lo ocultamos. 
+    // Si no hay, le asignamos el valor por defecto 'desagregado'.
+    this.verDetalle = !this.verDetalle ? 'desagregado' : '';
+
+    // Si hay una fila seleccionada en la planilla, actualizamos la vista
+    if (this.selFilPlan !== null && this.tablaPlanilla[this.selFilPlan]) {
+      this.cambioDetalle();
+    }
+  }
+
+  cambioHorasDia() {
+    // SOLO recalcular los minutos y el coste, NO borrar la tabla
+    const horas = Number(this.horas_dia.value) || 0;
+    this.minutos_dia.setValue(Number((horas * 60).toFixed(5)), { emitEvent: false });
+
+    // Recalcular el costo del día
+    const pu = Number(this.coste_unitario.value) || 0;
+    const coste = Number((horas * pu).toFixed(5));
+    this.coste_dia.setValue(coste, { emitEvent: false });
+
+    // Actualizar el saldo/utilizado
+    this.calcularSaldo();
+    this.subcontratoEditado = true;
+  }
+
+  limitar5Decimales(event: any) {
+    let valor = event.target.value;
+    // Reemplazar comas por puntos
+    valor = valor.replace(',', '.');
+
+    // Separar parte entera y decimal
+    const partes = valor.split('.');
+    if (partes.length > 1 && partes[1].length > 5) {
+      // Cortar a 5 decimales
+      partes[1] = partes[1].substring(0, 5);
+      event.target.value = partes.join('.');
+      // Setear el valor en el control para que se refleje en el modelo
+      this.horas_dia.setValue(Number(event.target.value), { emitEvent: false });
+    }
+  }
+
+  onBlurEditable(control: UntypedFormControl, event: any) {
+    let valor = event.target.value;
+    if (valor === null || valor === undefined || valor === '') {
+      valor = '0';
+    }
+    const num = Number(valor);
+    if (!isNaN(num)) {
+      // Asegurarse de que tenga máximo 5 decimales
+      const redondeado = Number(num.toFixed(5));
+      control.setValue(redondeado, { emitEvent: false });
+      event.target.value = redondeado;
+    }
+  }
+
+  toggleCargarSaldos() {
+    if (this.cargarTodosLosSaldos) {
+      this.cargarTodosLosRequerimientosConSaldo();
+    } else {
+      this.subcontratos.clear();
+      this.subcontratosSincronizadosGlobal = [];
+    }
+  }
+
+  cargarTodosLosRequerimientosConSaldo() {
+    this.subcontratos.clear();
+    this.subcontratosSincronizadosGlobal = [];
+    const filaRegAct = this.tablaRegActividades[this.filSelRegAct];
+    if (!filaRegAct) return;
+
+    const requerimientos = this.reqCompletos.filter(
+      ele => Number(ele.idgrupo) === Number(filaRegAct.idgrupo)
+    );
+
+    let orden = 1;
+    for (const req of requerimientos) {
+      const requerida = Number(req.cantidad) || 0;
+      const hermanos = this.obtenerHermanosTabla(req.idfila, req.indrep, filaRegAct.idgrupo)
+        .filter(e => Number(e.id_registro) === Number(filaRegAct.id_registro));
+      const yaCreada = hermanos.reduce((s, e) => s + (Number(e.cantidad) || 0), 0);
+      const saldo = requerida - yaCreada;
+      if (saldo <= 0) continue;
+
+      const precio = this.obtenerPrecioRequerimiento(req, filaRegAct.nroprov);
+      const tipo = this.tipoInicialRequerimiento(req.idfila, req.indrep, req.unidad, filaRegAct.idgrupo);
+      const tipoRegistro = hermanos[0]?.tipo_registro || 'ALQUILADO';
+
+      const form = this.fb.group({
+        item: ['E-' + req.idfila + (Number(req.indrep) > 0 ? '-' + req.indrep : '')],
+        descripcion: [req.descripcion, Validators.required],
+        unidad: [req.unidad, Validators.required],
+        cantidad: [saldo, [Validators.required, Validators.min(0.00001)]],
+        precio_unitario: [precio],
+        parcial: [saldo * precio],
+        total_registrado: [0],
+        tiempo_registrado: [0],
+        tipo_registro: [tipoRegistro],
+        tipo: [tipo],
+        estado: [1],
+        id_fila: [req.idfila],
+        ind_rep: [req.indrep],
+        indexOriginal: [req.idfila],
+        maxCantidad: [requerida - yaCreada]
+      });
+
+      // Validación de tope
+      this.aplicarValidadorTope(form, requerida - yaCreada);
+      this.subcontratos.push(form);
+      this.revalidarTopes()
+    }
+    this.tablaSubcontratosAgregar = [...this.subcontratos.controls];
+  }
+  aplicarValidadorTope(form: FormGroup, _max?: number) {   // la firma se mantiene para no tocar los llamados
+    const ctrl = form.get('cantidad');
+    if (!ctrl) return;
+    ctrl.addValidators((c: AbstractControl): ValidationErrors | null => {
+      if (!c.parent || c.value === null || c.value === '') return null;
+      const val = Number(c.value);
+      if (isNaN(val)) return null;
+      const max = this.calcularMaxCantidad(c.parent);
+      return val > max + 1e-9 ? { excedeTope: { max: this.r5(max) } } : null;
+    });
+    ctrl.updateValueAndValidity({ emitEvent: false });
+  }
+
+  requerimientoSeleccionadoEnTope(): boolean {
+    const idx = this.formSubcontratos.get('fila_requerimiento')?.value;
+    if (idx === '' || idx === null || idx === undefined) return false;
+    const req = this.requerimientosDisponibles.find(r => r.indexOriginal == idx);
+    if (!req) return false;
+    return (Number(req.saldo) || 0) <= 0;
+  }
+
+  onCantidadInput(formGroup: AbstractControl) {
+    // sin recortar: el error se queda visible y bloquea el guardado
+    setTimeout(() => {
+      this.revalidarTopes();
+      this.calcularParcial(formGroup);
+    }, 0);
+  }
+
+  calcularParcial(formGroup: AbstractControl) {
+    const cant = Number(formGroup.get('cantidad')?.value) || 0;
+    const pu = Number(formGroup.get('precio_unitario')?.value) || 0;
+    formGroup.get('parcial')?.setValue(cant * pu, { emitEvent: false });
+  }
+
+  construirRequerimientosDisponibles(): any[] {
+    const filaRegAct = this.tablaRegActividades[this.filSelRegAct];
+    if (!filaRegAct) return [];
+
+    // 1. Traemos todos los requerimientos del grupo actual
+    const requerimientos = this.reqCompletos.filter(
+      ele => Number(ele.idgrupo) === Number(filaRegAct.idgrupo)
+    );
+
+    return requerimientos.map((req, idx) => {
+      const requerida = Number(req.cantidad) || 0;
+
+      // 2. Buscamos a TODOS los hermanos (en toda la tabla general) para ver cuánto se ha usado ya
+      const hermanos = this.obtenerHermanosTabla(req.idfila, req.indrep, filaRegAct.idgrupo)
+        .filter(e => Number(e.id_registro) === Number(filaRegAct.id_registro));
+
+      // 3. Sumamos la cantidad ya creada (si es que existe en la BD)
+      const yaCreada = hermanos.reduce((s, e) => s + (Number(e.cantidad) || 0), 0);
+
+      // 4. Calculamos el saldo real
+      const saldoReal = requerida - yaCreada;
+
+      return {
+        indexOriginal: idx,
+        idfila: req.idfila,
+        indrep: req.indrep,
+        descripcion: req.descripcion,
+        unidad: req.unidad,
+        cantidad: requerida,
+        saldo: saldoReal > 0 ? saldoReal : 0, // Si ya se usó todo, el saldo es 0
+        precio: this.obtenerPrecioRequerimiento(req, filaRegAct.nroprov),
+        tipo: this.tipoInicialRequerimiento(req.idfila, req.indrep, req.unidad, filaRegAct.idgrupo)
+      };
+    });
+  }
+
+  private calcularMaxCantidad(form: AbstractControl): number {
+    const filaRegAct = this.tablaRegActividades[this.filSelRegAct];
+    if (!filaRegAct) return Infinity;
+
+    const idFila = Number(form.get('id_fila')?.value);
+    const indRep = Number(form.get('ind_rep')?.value);
+
+    const req = this.reqCompletos.find(r =>
+      Number(r.idgrupo) === Number(filaRegAct.idgrupo) &&
+      Number(r.idfila) === idFila && Number(r.indrep) === indRep);
+    const requerida = Number(req?.cantidad) || 0;
+
+    // los subcontratos que están en el modal se toman de sus controles, no de la BD
+    const idsEnModal = new Set(
+      this.subcontratos.controls
+        .map(c => c.get('id_subcontrato')?.value)
+        .filter(v => v !== null && v !== undefined && v !== '')
+        .map(Number));
+
+    const enBD = this.obtenerHermanosTabla(idFila, indRep, filaRegAct.idgrupo)
+      .filter(e => Number(e.id_registro) === Number(filaRegAct.id_registro)
+        && e.index_elemento !== 0
+        && !idsEnModal.has(Number(e.id_subcontrato)))
+      .reduce((s, e) => s + (Number(e.cantidad) || 0), 0);
+
+    const enModal = this.subcontratos.controls
+      .filter(c => c !== form
+        && Number(c.get('id_fila')?.value) === idFila
+        && Number(c.get('ind_rep')?.value) === indRep)
+      .reduce((s, c) => s + (Number(c.get('cantidad')?.value) || 0), 0);
+
+    return Math.max(0, requerida - enBD - enModal);
+  }
+
+
+
+  private revalidarTopes() {
+    this.subcontratos.controls.forEach(c => c.get('cantidad')?.updateValueAndValidity({ emitEvent: false }));
+  }
+
+  private parseNumero(raw: any): number | null {
+    let v = String(raw ?? '').trim().replace(/,/g, '.');
+    if (v === '') return null;
+    if (v.startsWith('.')) v = '0' + v;
+    if (v.endsWith('.')) v = v.slice(0, -1);
+    return /^\d+(\.\d+)?$/.test(v) ? Number(v) : null;
+  }
+  onFocusHorasDia() {
+    this.horasDiaPrevio = this.r5(Number(this.horas_dia.value) || 0);
+  }
+
+  onBlurHorasDia(event: Event) {
+    if (this.tipoSeleccionado !== 'H-M') return;
+
+    const input = event.target as HTMLInputElement;
+    const num = this.parseNumero(input.value);
+
+    // no numérico: se restaura el valor anterior y no se toca la tabla
+    if (num === null) {
+      input.value = String(this.horasDiaPrevio);
+      this.toaster.warning('Ingrese un valor numérico válido', '', {
+        closeButton: false, positionClass: 'toast-bottom-right', timeOut: 3000
+      });
+      return;
+    }
+
+    const nuevo = this.r5(num);
+    input.value = String(nuevo);
+
+    // mismo valor que tenía al enfocar: no pasa nada, la tabla queda igual
+    if (nuevo === this.horasDiaPrevio) return;
+
+    // valor distinto: las actividades vinculadas de las filas descartadas se borran al guardar
+    this.tiempos.controls.forEach(c => {
+      const id = Number(c.get('idRegActividad')?.value);
+      if (id && !this.regsActividadHuerfanos.includes(id)) this.regsActividadHuerfanos.push(id);
+    });
+
+    this.tiempos.clear({ emitEvent: false });   // limpia la tabla de tiempos
+    this.totalManual = true;                    // el total pasa a ser manual
+    this.horas_dia.setValue(nuevo, { emitEvent: false });
+    this.cambioHorasDia();                      // recalcula minutos, costo, saldo y marca editado
+    this.actualizarEstadoObservaciones();
+  }
+
+  private async purgarRegsHuerfanos(idDesagregado: any, targetRow: any, fecha: string) {
+    const ids = [...this.regsActividadHuerfanos];
+    this.regsActividadHuerfanos = [];
+    for (const id of ids) await this.eliminarRegActividad(id, targetRow, fecha, idDesagregado);
+  }
+
+  /** Registrado guardado del subcontrato (sin duplicados) */
+  private totalRegistradoGuardado(row: any): number {
+    const vistos = new Set<string>();
+    return (row?.desagregadosCompleto || []).reduce((acc: number, d: any) => {
+      const id = String(d.id_desagregado ?? '');
+      if (id) {
+        if (vistos.has(id)) return acc;
+        vistos.add(id);
+      }
+      return acc + (Number(d.horas_dia) || 0);
+    }, 0);
+  }
+
+  /** Total registrado; en la fila que se está editando incluye lo que hay en el formulario */
+  private totalParaExceso(row: any, i: number): number {
+    const editando = this.subvista === 2 && this.ctxEdicion?.idxFila === i;
+    if (!editando) return this.totalRegistradoGuardado(row);
+
+    const idActual = this.id_desagregado.value ? String(this.id_desagregado.value) : null;
+    const otros = (row.desagregadosCompleto || [])
+      .filter((d: any) => !idActual || String(d.id_desagregado) !== idActual)
+      .reduce((a: number, d: any) => a + (Number(d.horas_dia) || 0), 0);
+    return otros + (Number(this.horas_dia.value) || 0);
+  }
+
+  excedeRegistro(row: any, i: number): boolean {
+    if (!row || row.item === 0) return false;
+    if (row.tipo === 'MES') return false;
+    const cantidad = Number(row.cantidad) || 0;
+    if (cantidad <= 0) return false;
+    return this.totalParaExceso(row, i) - cantidad > 1e-9;
+  }
+
+  detalleExceso(row: any, i: number): string {
+    const cantidad = Number(row.cantidad) || 0;
+    const usado = this.totalParaExceso(row, i);
+    const d = this.decimalesVisualizacion;
+    return `Exceso en registro: registrado ${usado.toFixed(d)} de ${cantidad.toFixed(d)} requerido ` +
+      `(excede ${(usado - cantidad).toFixed(d)})`;
   }
 }

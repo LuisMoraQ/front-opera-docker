@@ -172,4 +172,22 @@ export class SubcontratosService {
       catchError(err => throwError(err))
     ).toPromise();
   }
+
+  listarIncidencia(params = {}): Promise<any> {
+    let formData: FormData = new FormData();
+    Object.entries(params).forEach(([key, value]) => formData.append(key, value as string));
+    return this.http.post<any>(`${this.enviUrl}/api/subcontratos/listarIncidencia`, formData).toPromise();
+  }
+
+  guardarIncidencia(params = {}): Promise<any> {
+    let formData: FormData = new FormData();
+    Object.entries(params).forEach(([key, value]) => formData.append(key, value as string));
+    return this.http.post<any>(`${this.enviUrl}/api/subcontratos/guardarIncidencia`, formData).toPromise();
+  }
+
+  eliminarIncidencia(params = {}): Promise<any> {
+    let formData: FormData = new FormData();
+    Object.entries(params).forEach(([key, value]) => formData.append(key, value as string));
+    return this.http.post<any>(`${this.enviUrl}/api/subcontratos/eliminarIncidencia`, formData).toPromise();
+  }
 }

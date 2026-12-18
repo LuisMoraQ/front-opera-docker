@@ -1,0 +1,510 @@
+<app-cargando [bloquearTodo]="true" *ngIf="mostrar_carga_todo"></app-cargando>
+
+<!-- Botones de navegación superiores -->
+<div id="divbut" style="width: calc(100% - 58px);margin-left:44px" class="hidescroll m-b-10">
+    <span *ngIf="scrollbut" class="icscrol-l" (click)="rigthDivBut()"><i
+            class="icofont icofont-caret-left icono-but"></i></span>
+    <div class="row" style="width: 805px;margin-right: 0px;margin-left: 0px;">
+        <button class="btn btn-sm btn-outline-secondary btn-menu-top" type="button" (mouseup)="quitarfoco($event)"
+            (click)="cambioVista(1)" style="padding: 4px 8px" [ngClass]="{ 'btn-custom-active': subvista == 1 }">
+            <i class="fa fa-list"></i> INCIDENCIAS GENERALES
+        </button>
+        <button class="btn btn-sm btn-outline-secondary btn-menu-top" type="button" (mouseup)="quitarfoco($event)"
+            style="padding: 4px 8px" (click)="cambioVista(2)" [ngClass]="{ 'btn-custom-active': subvista == 2 }">
+            <i class="fa fa-list"></i> INCIDENCIAS DE EVM
+        </button>
+    </div>
+    <span *ngIf="scrollbut" class="icscrol-r" (click)="leftDivBut()"><i
+            class="icofont icofont-caret-right icono-but"></i></span>
+</div>
+
+<!-- ========================================== -->
+<!-- VISTA 1: INCIDENCIAS GENERALES             -->
+<!-- ========================================== -->
+<ng-container *ngIf="subvista == 1">
+    <div class="container-fluid p-3" style="background-color: #f4f6f8; min-height: 100vh; font-size: 0.85rem;">
+        <div class="text-center mb-4 mt-2">
+            <h3 class="font-weight-bold text-dark" style="letter-spacing: 1px;">REGISTRO DE INCIDENCIAS DEL
+                PRESUPUESTO Y PROGRAMACION</h3>
+        </div>
+
+        <div class="row mb-4 align-items-stretch">
+
+            <!-- Tarjeta 1: Presupuesto (solo visual, no se guarda en tabla) -->
+            <div class="col-md-6 d-flex">
+                <div class="card shadow-sm border w-100" style="border-radius: 8px;">
+                    <div class="card-header bg-white py-2">
+                        <span class="font-weight-bold text-dark" style="font-size: 0.85rem;">1. INCIDENCIA DE
+                            PRESUPUESTO EN PARTIDAS DEL PROYECTO</span>
+                        <br>
+                        <small class="text-muted" style="font-size: 0.75rem;">Registro de incidencia de costos de cada
+                            partida en referencia al proyecto.</small>
+                    </div>
+                    <div class="card-body p-3">
+                        <div class="row h-100 align-items-center">
+                            <div class="col-4 border-right pr-3 text-center d-flex flex-column justify-content-center">
+                                <div class="mb-3">
+                                    <p class="font-weight-bold mb-1 text-secondary text-uppercase"
+                                        style="font-size: 0.75rem;">Rango Superior</p>
+                                    <div class="d-flex justify-content-center align-items-center">
+                                        <input type="number" step="0.1"
+                                            class="form-control form-control-sm text-center font-weight-bold text-danger input-editable"
+                                            [ngModel]="rangoPresupuesto.superior"
+                                            (ngModelChange)="onRangoChange('rangoPresupuesto', 'superior', $event)"
+                                            (blur)="restaurarSiVacio($event, rangoPresupuesto.superior)">
+                                    </div>
+                                    <small class="text-muted d-block mt-1" style="font-size: 0.65rem;">(% Influencia
+                                        Alta en el PI)</small>
+                                </div>
+                                <div class="mt-2">
+                                    <p class="font-weight-bold mb-1 text-secondary text-uppercase"
+                                        style="font-size: 0.75rem;">Rango Inferior</p>
+                                    <div class="d-flex justify-content-center align-items-center">
+                                        <input type="number" step="0.1"
+                                            class="form-control form-control-sm text-center font-weight-bold text-success input-editable"
+                                            [ngModel]="rangoPresupuesto.inferior"
+                                            (ngModelChange)="onRangoChange('rangoPresupuesto', 'inferior', $event)"
+                                            (blur)="restaurarSiVacio($event, rangoPresupuesto.inferior)">
+                                    </div>
+                                    <small class="text-muted d-block mt-1" style="font-size: 0.65rem;">(% Influencia
+                                        baja en el PI)</small>
+                                </div>
+                            </div>
+                            <div class="col-1 text-center"><i class="fa fa-arrow-right fa-lg text-secondary"></i></div>
+                            <div class="col-7">
+                                <div class="border rounded p-2 bg-white">
+                                    <p class="text-center font-weight-bold mb-2 text-secondary text-uppercase"
+                                        style="font-size: 0.75rem;">Rango de Incidencias del Presupuesto</p>
+
+                                    <div class="d-flex justify-content-between align-items-center mb-2 pb-1 border-bottom">
+                                        <div class="d-flex align-items-center">
+                                            <i class="fa fa-circle text-danger mr-2" style="font-size: 0.6rem;"></i>
+                                            <span style="font-size: 0.75rem;">Costos de
+                                                Partidas<br><strong>"Incidencia Principal"</strong></span>
+                                        </div>
+                                        <div class="text-right">
+                                            <span class="font-weight-bold text-danger" style="font-size: 0.75rem;">Mayor
+                                                igual a<br>{{ rangoPresupuesto.superior }}% del CD</span>
+                                        </div>
+                                    </div>
+
+                                    <div class="d-flex justify-content-between align-items-center mb-2 pb-1 border-bottom">
+                                        <div class="d-flex align-items-center">
+                                            <i class="fa fa-circle text-warning mr-2" style="font-size: 0.6rem;"></i>
+                                            <span style="font-size: 0.75rem;">Costos de
+                                                Partidas<br><strong>"Incidencia Secundaria"</strong></span>
+                                        </div>
+                                        <div class="text-right">
+                                            <span class="font-weight-bold text-warning" style="font-size: 0.75rem;">{{
+                                                rangoPresupuesto.inferior }}% &lt; y &lt; {{ rangoPresupuesto.superior
+                                                }}%<br>del CD</span>
+                                        </div>
+                                    </div>
+
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <div class="d-flex align-items-center">
+                                            <i class="fa fa-circle text-success mr-2" style="font-size: 0.6rem;"></i>
+                                            <span style="font-size: 0.75rem;">Costos de
+                                                Partidas<br><strong>"Incidencia No Influente"</strong></span>
+                                        </div>
+                                        <div class="text-right">
+                                            <span class="font-weight-bold text-success"
+                                                style="font-size: 0.75rem;">Menor a<br>{{ rangoPresupuesto.inferior }}%
+                                                del CD</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tarjeta 2: Plazo (solo visual) -->
+            <div class="col-md-6 d-flex">
+                <div class="card shadow-sm border w-100" style="border-radius: 8px;">
+                    <div class="card-header bg-white py-2">
+                        <span class="font-weight-bold text-dark" style="font-size: 0.85rem;">2. INCIDENCIA DE PLAZO DE
+                            EJECUCIÓN DE CADA PARTIDA</span>
+                        <br>
+                        <small class="text-muted" style="font-size: 0.75rem;">Registro de incidencia de tiempo de cada
+                            partida en referencia a la programación.</small>
+                    </div>
+                    <div class="card-body p-3">
+                        <div class="row h-100 align-items-center">
+                            <div class="col-4 border-right pr-3 text-center d-flex flex-column justify-content-center">
+                                <div class="mb-3">
+                                    <p class="font-weight-bold mb-1 text-secondary text-uppercase"
+                                        style="font-size: 0.75rem;">Rango Superior</p>
+                                    <div class="d-flex justify-content-center align-items-center">
+                                        <input type="number"
+                                            class="form-control form-control-sm text-center font-weight-bold text-danger input-editable"
+                                            [ngModel]="rangoPlazo.superior"
+                                            (ngModelChange)="onRangoChange('rangoPlazo', 'superior', $event)"
+                                            (blur)="restaurarSiVacio($event, rangoPlazo.superior)">
+                                    </div>
+                                    <small class="text-muted d-block mt-1" style="font-size: 0.65rem;">(% Influencia por
+                                        partida)</small>
+                                </div>
+                                <div class="mt-2">
+                                    <p class="font-weight-bold mb-1 text-secondary text-uppercase"
+                                        style="font-size: 0.75rem;">Rango Inferior</p>
+                                    <div class="d-flex justify-content-center align-items-center">
+                                        <input type="number"
+                                            class="form-control form-control-sm text-center font-weight-bold text-success input-editable"
+                                            [ngModel]="rangoPlazo.inferior"
+                                            (ngModelChange)="onRangoChange('rangoPlazo', 'inferior', $event)"
+                                            (blur)="restaurarSiVacio($event, rangoPlazo.inferior)">
+                                    </div>
+                                    <small class="text-muted d-block mt-1" style="font-size: 0.65rem;">(% Influencia por
+                                        partida)</small>
+                                </div>
+                            </div>
+                            <div class="col-1 text-center"><i class="fa fa-arrow-right fa-lg text-secondary"></i></div>
+                            <div class="col-7">
+                                <div class="border rounded p-2 bg-white">
+                                    <p class="text-center font-weight-bold mb-2 text-secondary text-uppercase"
+                                        style="font-size: 0.75rem;">Rango de Incidencias de la Programación</p>
+
+                                    <div class="d-flex justify-content-between align-items-center mb-2 pb-1 border-bottom">
+                                        <div class="d-flex align-items-center">
+                                            <i class="fa fa-circle text-danger mr-2" style="font-size: 0.6rem;"></i>
+                                            <span style="font-size: 0.75rem;">Incidencia Crítica</span>
+                                        </div>
+                                        <div class="text-right">
+                                            <span class="font-weight-bold text-danger" style="font-size: 0.75rem;">Mayor
+                                                igual a<br>{{ rangoPlazo.superior }}% del Plazo</span>
+                                        </div>
+                                    </div>
+
+                                    <div class="d-flex justify-content-between align-items-center mb-2 pb-1 border-bottom">
+                                        <div class="d-flex align-items-center">
+                                            <i class="fa fa-circle text-warning mr-2" style="font-size: 0.6rem;"></i>
+                                            <span style="font-size: 0.75rem;">Incidencia Moderada</span>
+                                        </div>
+                                        <div class="text-right">
+                                            <span class="font-weight-bold text-warning" style="font-size: 0.75rem;">{{
+                                                rangoPlazo.inferior }}% &lt; y &lt; {{ rangoPlazo.superior }}%<br>del
+                                                Plazo</span>
+                                        </div>
+                                    </div>
+
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <div class="d-flex align-items-center">
+                                            <i class="fa fa-circle text-success mr-2" style="font-size: 0.6rem;"></i>
+                                            <span style="font-size: 0.75rem;">Incidencia Leve</span>
+                                        </div>
+                                        <div class="text-right">
+                                            <span class="font-weight-bold text-success"
+                                                style="font-size: 0.75rem;">Menor a<br>{{ rangoPlazo.inferior }}% del
+                                                Plazo</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tablas de la Sección 3 -->
+        <div class="mb-3">
+            <h6 class="font-weight-bold text-dark mb-1">3. RECOMENDACIONES DE RANGOS DE INCIDENCIA</h6>
+            <small class="text-muted">El valor porcentual (%) de INCIDENCIA depende del monto de inversión del
+                proyecto.</small>
+        </div>
+
+        <div class="row align-items-start">
+
+            <!-- Tabla 1: Presupuesto (tipo 1) -->
+            <div class="col-md-6 mb-3 mb-md-0">
+                <div class="card shadow-sm border h-100" style="border-radius: 8px;">
+                    <div class="card-header bg-light py-2 d-flex justify-content-between align-items-center">
+                        <span class="font-weight-bold text-dark" style="font-size: 0.8rem;">Valor Porcentual (%) de
+                            INCIDENCIA DE PRESUPUESTO</span>
+                        <button class="btn btn-sm btn-outline-danger" type="button"
+                            title="Restablecer valores predeterminados" (click)="reiniciarTabla(1)">
+                            <i class="fa fa-undo"></i> Reiniciar
+                        </button>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-bordered mb-0 text-center align-middle"
+                                style="font-size: 0.8rem;">
+                                <thead class="bg-primary text-white font-weight-bold">
+                                    <tr>
+                                        <th class="py-2 align-middle text-center" style="width: 40%;">MONTOS DEL PIP
+                                        </th>
+                                        <th class="py-2 align-middle" style="width: 30%;">RANGO SUPERIOR</th>
+                                        <th class="py-2 align-middle" style="width: 30%;">RANGO INFERIOR</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr *ngFor="let fila of tablaPresupuesto; let i = index">
+                                        <td class="text-center align-middle py-2 px-2">
+                                            <div class="d-flex align-items-center justify-content-center">
+                                                <i class="fa mr-2 text-primary"
+                                                    [ngClass]="i === 0 ? 'fa-university' : (i === 1 ? 'fa-building' : (i === 2 ? 'fa-industry' : 'fa-home'))"></i>
+                                                <input type="text"
+                                                    class="form-control form-control-sm input-editable text-left"
+                                                    style="max-width: 160px;" [ngModel]="fila.monto"
+                                                    (ngModelChange)="onInputChange('tablaPresupuesto', i, 'monto', $event, 1)"
+                                                    (blur)="restaurarSiVacio($event, fila.monto)">
+                                            </div>
+                                        </td>
+                                        <td class="align-middle py-2">
+                                            <div class="d-flex justify-content-center">
+                                                <div class="input-group input-group-sm mb-0" style="max-width: 100px;">
+                                                    <input type="number" step="0.001"
+                                                        class="form-control text-center text-danger font-weight-bold input-editable"
+                                                        [ngModel]="fila.superior"
+                                                        (ngModelChange)="onInputChange('tablaPresupuesto', i, 'superior', $event, 1)"
+                                                        (blur)="restaurarSiVacio($event, fila.superior)">
+                                                    <div class="input-group-append">
+                                                        <span class="input-group-text bg-white text-danger px-2">%</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td class="align-middle py-2">
+                                            <div class="d-flex justify-content-center">
+                                                <div class="input-group input-group-sm mb-0" style="max-width: 100px;">
+                                                    <input type="number" step="0.001"
+                                                        class="form-control text-center text-success font-weight-bold input-editable"
+                                                        [ngModel]="fila.inferior"
+                                                        (ngModelChange)="onInputChange('tablaPresupuesto', i, 'inferior', $event, 1)"
+                                                        (blur)="restaurarSiVacio($event, fila.inferior)">
+                                                    <div class="input-group-append">
+                                                        <span class="input-group-text bg-white text-success px-2">%</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tabla 2: Plazo (tipo 2) -->
+            <div class="col-md-6">
+                <div class="card shadow-sm border h-100" style="border-radius: 8px;">
+                    <div class="card-header bg-light py-2 d-flex justify-content-between align-items-center">
+                        <span class="font-weight-bold text-dark" style="font-size: 0.8rem;">Valor Porcentual (%) de
+                            INCIDENCIA EN EL PLAZO DE EJECUCIÓN</span>
+                        <button class="btn btn-sm btn-outline-danger" type="button"
+                            title="Restablecer valores predeterminados" (click)="reiniciarTabla(2)">
+                            <i class="fa fa-undo"></i> Reiniciar
+                        </button>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-bordered mb-0 text-center align-middle"
+                                style="font-size: 0.8rem;">
+                                <thead class="bg-primary text-white font-weight-bold">
+                                    <tr>
+                                        <th class="py-2 align-middle" style="width: 35%;">% DE INCIDENCIA</th>
+                                        <th class="py-2 align-middle text-center">ESTADO Y RECOMENDACIONES</th>
+                                        <th class="py-2 align-middle" style="width: 10%;">ACCIÓN</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr *ngFor="let fila of tablaPlazo; let i = index">
+                                        <td class="align-middle py-2 px-2">
+                                            <div class="d-flex align-items-center justify-content-center">
+                                                <i class="fa fa-circle mr-2"
+                                                    [ngClass]="fila.color === 'danger' ? 'text-danger' : (fila.color === 'warning' ? 'text-warning' : 'text-success')"
+                                                    style="font-size: 0.7rem;"></i>
+                                                <input type="text"
+                                                    class="form-control form-control-sm input-editable text-left"
+                                                    [ngModel]="fila.estado"
+                                                    (ngModelChange)="onInputChange('tablaPlazo', i, 'estado', $event, 2)"
+                                                    (blur)="restaurarSiVacio($event, fila.estado)">
+                                            </div>
+                                        </td>
+                                        <td class="align-middle py-2 px-2">
+                                            <input type="text"
+                                                class="form-control form-control-sm input-editable text-left"
+                                                [ngModel]="fila.recomendacion"
+                                                (ngModelChange)="onInputChange('tablaPlazo', i, 'recomendacion', $event, 2)"
+                                                (blur)="restaurarSiVacio($event, fila.recomendacion)">
+                                        </td>
+                                        <td class="align-middle text-center py-2">
+                                            <i class="fa action-icon" [ngClass]="{
+                                                   'fa-shield text-danger': fila.color === 'danger',
+                                                   'fa-search text-warning': fila.color === 'warning',
+                                                   'fa-check-circle text-success': fila.color === 'success'
+                                               }"
+                                                [title]="fila.color === 'danger' ? 'Intervenir' : (fila.color === 'warning' ? 'Verificar' : 'Admisible')"></i>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</ng-container>
+
+<!-- ========================================== -->
+<!-- VISTA 2: INCIDENCIAS DE EVM                -->
+<!-- ========================================== -->
+<ng-container *ngIf="subvista == 2">
+    <div class="container-fluid p-4" style="background-color: #f4f6f8; min-height: 100vh; font-size: 0.85rem;">
+        <div class="text-center mb-4 mt-2">
+            <h3 class="font-weight-bold text-dark" style="letter-spacing: 1px;">RANGOS DE INDICADORES - VALOR GANADO
+                (EVM)</h3>
+        </div>
+
+        <div class="row">
+            <!-- Columna Izquierda: SCI y SPI -->
+            <div class="col-md-6 mb-4">
+
+                <!-- Tabla SCI (tipo 3) -->
+                <div class="card shadow-sm border mb-4" style="border-radius: 8px;">
+                    <div class="card-header bg-white py-2 border-bottom-0 d-flex justify-content-between align-items-center">
+                        <h6 class="font-weight-bold text-dark mb-0"><i class="fa fa-bar-chart text-primary mr-2"></i>
+                            1. Rangos base recomendados (SCI)</h6>
+                        <button class="btn btn-sm btn-outline-danger" type="button"
+                            title="Restablecer valores predeterminados" (click)="reiniciarTabla(3)">
+                            <i class="fa fa-undo"></i> Reiniciar
+                        </button>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered mb-0 align-middle" style="font-size: 0.8rem;">
+                                <thead class="bg-light text-dark font-weight-bold">
+                                    <tr>
+                                        <th class="py-2 text-center" style="width: 20%;">SCI</th>
+                                        <th class="py-2" style="width: 20%;">Estado</th>
+                                        <th class="py-2" style="width: 30%;">Interpretación</th>
+                                        <th class="py-2" style="width: 30%;">Acción</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr *ngFor="let fila of tablaSCI; let i = index">
+                                        <td class="text-center py-2 px-1">
+                                            <input type="text"
+                                                class="form-control form-control-sm input-editable text-center font-weight-bold"
+                                                [ngModel]="fila.rango"
+                                                (ngModelChange)="onInputChange('tablaSCI', i, 'rango', $event, 3)"
+                                                (blur)="restaurarSiVacio($event, fila.rango)">
+                                        </td>
+                                        <td class="py-2 px-2">
+                                            <div class="d-flex align-items-center">
+                                                <i class="fa fa-circle mr-2" [ngClass]="'text-' + fila.color"
+                                                    style="font-size: 0.6rem;"></i>
+                                                <span>{{ fila.estado }}</span>
+                                            </div>
+                                        </td>
+                                        <td class="py-2 px-2 text-muted">{{ fila.interpretacion }}</td>
+                                        <td class="py-2 px-2">{{ fila.accion }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tabla SPI (tipo 5) -->
+                <div class="card shadow-sm border" style="border-radius: 8px;">
+                    <div class="card-header bg-white py-2 border-bottom-0 d-flex justify-content-between align-items-center">
+                        <h6 class="font-weight-bold text-dark mb-0"><i class="fa fa-clock-o text-primary mr-2"></i>
+                            Tabla de rangos (SPI)</h6>
+                        <button class="btn btn-sm btn-outline-danger" type="button"
+                            title="Restablecer valores predeterminados" (click)="reiniciarTabla(5)">
+                            <i class="fa fa-undo"></i> Reiniciar
+                        </button>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered mb-0 align-middle" style="font-size: 0.8rem;">
+                                <thead class="bg-light text-dark font-weight-bold">
+                                    <tr>
+                                        <th class="py-2 text-center" style="width: 20%;">SPI</th>
+                                        <th class="py-2" style="width: 20%;">Estado</th>
+                                        <th class="py-2" style="width: 30%;">Interpretación</th>
+                                        <th class="py-2" style="width: 30%;">Acción</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr *ngFor="let fila of tablaSPI; let i = index">
+                                        <td class="text-center py-2 px-1">
+                                            <input type="text"
+                                                class="form-control form-control-sm input-editable text-center font-weight-bold"
+                                                [ngModel]="fila.rango"
+                                                (ngModelChange)="onInputChange('tablaSPI', i, 'rango', $event, 5)"
+                                                (blur)="restaurarSiVacio($event, fila.rango)">
+                                        </td>
+                                        <td class="py-2 px-2">
+                                            <div class="d-flex align-items-center">
+                                                <i class="fa fa-circle mr-2" [ngClass]="'text-' + fila.color"
+                                                    style="font-size: 0.6rem;"></i>
+                                                <span>{{ fila.estado }}</span>
+                                            </div>
+                                        </td>
+                                        <td class="py-2 px-2 text-muted">{{ fila.interpretacion }}</td>
+                                        <td class="py-2 px-2">{{ fila.accion }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Columna Derecha: CPI (tipo 4) -->
+            <div class="col-md-6 mb-4">
+                <div class="card shadow-sm border" style="border-radius: 8px;">
+                    <div class="card-header bg-white py-2 border-bottom-0 d-flex justify-content-between align-items-center">
+                        <h6 class="font-weight-bold text-dark mb-0"><i class="fa fa-line-chart text-primary mr-2"></i>
+                            2. Rangos base recomendados (CPI)</h6>
+                        <button class="btn btn-sm btn-outline-danger" type="button"
+                            title="Restablecer valores predeterminados" (click)="reiniciarTabla(4)">
+                            <i class="fa fa-undo"></i> Reiniciar
+                        </button>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered mb-0 align-middle" style="font-size: 0.8rem;">
+                                <thead class="bg-light text-dark font-weight-bold">
+                                    <tr>
+                                        <th class="py-2 text-center" style="width: 20%;">CPI</th>
+                                        <th class="py-2" style="width: 20%;">Estado</th>
+                                        <th class="py-2" style="width: 30%;">Interpretación</th>
+                                        <th class="py-2" style="width: 30%;">Acción</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr *ngFor="let fila of tablaCPI; let i = index">
+                                        <td class="text-center py-2 px-1">
+                                            <input type="text"
+                                                class="form-control form-control-sm input-editable text-center font-weight-bold"
+                                                [ngModel]="fila.rango"
+                                                (ngModelChange)="onInputChange('tablaCPI', i, 'rango', $event, 4)"
+                                                (blur)="restaurarSiVacio($event, fila.rango)">
+                                        </td>
+                                        <td class="py-2 px-2">
+                                            <div class="d-flex align-items-center">
+                                                <i class="fa fa-circle mr-2" [ngClass]="'text-' + fila.color"
+                                                    style="font-size: 0.6rem;"></i>
+                                                <span>{{ fila.estado }}</span>
+                                            </div>
+                                        </td>
+                                        <td class="py-2 px-2 text-muted">{{ fila.interpretacion }}</td>
+                                        <td class="py-2 px-2">{{ fila.accion }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</ng-container>

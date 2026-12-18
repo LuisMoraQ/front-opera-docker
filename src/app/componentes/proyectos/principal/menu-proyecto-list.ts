@@ -147,6 +147,13 @@ export const menuAgrupado = [
     ]
   },
   {
+    titulo: 'VALOR GANADO (EVM)',
+    items: [
+      { id: 17, name: "Configuracion EVM", icon: "fa fa-building", imagen: "icespe1.png", verImagen: true },
+      { id: 18, name: "Indicadores EVM", icon: "fa fa-building", imagen: "icespe1.png", verImagen: true }
+    ]
+  },
+  {
     titulo: 'REPORTES INFORMES',
     items: [
       { id: 12, name: "Informes y Reportes", icon: "fa fa-building", imagen: "icespe1.png", verImagen: true }

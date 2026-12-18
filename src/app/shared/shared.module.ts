@@ -44,6 +44,7 @@ import { FormsModule } from '@angular/forms';
 import { FiltroTablaColPipe } from './elements/filtro-tabla-col.pipe';
 import { SearchFilterPipe } from './elements/search-filter.pipe';
 import { FiltroNivelesPipe } from './elements/filtro-niveles.pipe';
+import { TruncarDecimalesPipe } from './elements/truncar-decimales.pipe';
 
 const DEFAULT_PERFECT_SCROLLBAR_CONFIG: PerfectScrollbarConfigInterface = {
   suppressScrollX: true
@@ -99,7 +100,8 @@ const DEFAULT_PERFECT_SCROLLBAR_CONFIG: PerfectScrollbarConfigInterface = {
     AgrupamientoPipe,
     FiltroTablaColPipe,
     SearchFilterPipe,
-    FiltroNivelesPipe
+    FiltroNivelesPipe,
+    TruncarDecimalesPipe
   ],
   declarations: [
     ToggleFullScreenDirective,
@@ -136,7 +138,8 @@ const DEFAULT_PERFECT_SCROLLBAR_CONFIG: PerfectScrollbarConfigInterface = {
     AddImgUrlComponent,
     FiltroTablaColPipe,
     SearchFilterPipe,
-    FiltroNivelesPipe
+    FiltroNivelesPipe,
+    TruncarDecimalesPipe
   ],
   providers: [
     {

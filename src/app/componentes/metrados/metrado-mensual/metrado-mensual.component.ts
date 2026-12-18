@@ -354,15 +354,18 @@ export class MetradoMensualComponent implements OnInit, OnDestroy {
   private anchoInicial = 0;
   private xInicial = 0;
   estadosMeses: Record<string, any> = {};
+
   constructor(private _EncriptadorService: EncriptadorService, public formsService: FormsService, private principalService: PrincipalService, private cdr: ChangeDetectorRef, private sanitizer: DomSanitizer, private equiposServiciosService: EquiposServiciosService, private RecursosHumanosService: RecursosHumanosService, private toaster: ToastrService,) { }
 
   async ngOnInit() {
     try {
       this.mostrar_carga_todo = true
+      this.pintar()
       await this.cargarCalendario()
       await this.cargarEstadosMeses();
-      this.pintar()
+
       this.inicializarColaGuardado();
+
       this.mostrar_carga_todo = false
     } catch (error) {
       this.mostrar_carga_todo = false
@@ -594,6 +597,9 @@ export class MetradoMensualComponent implements OnInit, OnDestroy {
     this.titulo1 = this.aspectos.tipoPresupuesto.split('|');
     this.titulo1color = this.aspectos.colorPresupuesto.split('|');
     this.titulo1letra = this.aspectos.letraPresupuesto.split('|');
+    console.log('this.titulo1', this.titulo1)
+    console.log('this.titulo1color', this.titulo1color)
+    console.log('this.titulo1letra', this.titulo1letra)
   }
 
   leftDivBut() {
@@ -837,7 +843,7 @@ export class MetradoMensualComponent implements OnInit, OnDestroy {
             es_titulo: item.item ? item.item.split('.').length <= 2 : false
           };
         });
-
+        console.log('this.partidas', this.partidas)
       }
 
     } catch (error) {
@@ -3355,6 +3361,7 @@ export class MetradoMensualComponent implements OnInit, OnDestroy {
           expandido: true,
           visible: true
         }));
+        console.log('this.partidasDetalle', this.partidasDetalle)
       }
     } catch (error) {
       SwalService.error();
@@ -3454,38 +3461,28 @@ export class MetradoMensualComponent implements OnInit, OnDestroy {
     try {
       this.mostrar_carga_todo = true;
 
-
-      // ─────────────────────────────────────────────
-      // 1) Validación temprana
-      // ─────────────────────────────────────────────
-      const tieneVP = Object.keys(this.valorPlanificadoPorMes).length > 0;
-      if (!tieneVP) {
-        console.warn('⚠️ valorPlanificadoPorMes está VACÍO. Se cargará el cronograma primero.');
+      // 1) Asegurar el VP del cronograma
+      if (Object.keys(this.valorPlanificadoPorMes).length === 0) {
         await this.CronogramaValorizado();
       }
 
-      // ─────────────────────────────────────────────
-      // 2) Llamar al backend
-      // ─────────────────────────────────────────────
-      const resp = await this.RecursosHumanosService.estadoRegistroMetrados({
-        id_proyecto: this.id_proyecto
-      });
-
+      // 2) Estado de meses y EV real, EN PARALELO
+      const [resp, evPorMes] = await Promise.all([
+        this.RecursosHumanosService.estadoRegistroMetrados({ id_proyecto: this.id_proyecto }),
+        this.calcularValorEjecutadoPorMes()
+      ]);
 
       if (resp) {
         this.estadoResumen = resp.resumen ?? this.estadoResumen;
         this.estadoTotales = resp.totales ?? this.estadoTotales;
 
-        // ─────────────────────────────────────────────
-        // 3) Cruzar cada mes con el VP del cronograma
-        // ─────────────────────────────────────────────
+        // 3) Cruzar cada mes con VP (cronograma) y EV (metrado × precio)
         this.estadoMeses = (resp.meses ?? []).map((m: any) => {
           const vp = this.valorPlanificadoPorMes[m.codigo_mes] ?? 0;
-          const ev = Number(m.valor_ejecutado) || 0;
+          const ev = Number((evPorMes[m.codigo_mes] ?? 0).toFixed(2));
           const avance = vp > 0 ? (ev / vp) * 100 : 0;
           const desviacion = vp - ev;
 
-          // 🔑 Calcular estado real según aprobación
           let estado: 'APROBADO' | 'EN_PROCESO' | 'SIN_REGISTRO';
           if (this.esMesAprobado(m.codigo_mes)) {
             estado = 'APROBADO';
@@ -3497,21 +3494,17 @@ export class MetradoMensualComponent implements OnInit, OnDestroy {
 
           return {
             ...m,
+            valor_ejecutado: ev,      // sobrescribe el valor (solo metrados) del backend
             valor_planificado: vp,
-            avance: avance,
-            desviacion: desviacion,
-            estado: estado   // ✅ estado real basado en aprobación
+            avance,
+            desviacion,
+            estado
           };
         });
 
-
-        // ─────────────────────────────────────────────
-        // 4) Recalcular totales
-        // ─────────────────────────────────────────────
+        // 4) Totales y KPIs (suman valor_ejecutado ya corregido)
         this.recalcularResumenConVP();
       }
-
-      console.groupEnd();
     } catch (error) {
       console.error('❌ Error al cargar estado de metrados:', error);
       SwalService.error();
@@ -4948,28 +4941,45 @@ export class MetradoMensualComponent implements OnInit, OnDestroy {
     }
   }
 
+  // private async recargarEstadosYRefrescarVista3(): Promise<void> {
+  //   // Recargar la data del backend
+  //   await this.cargarEstadoRegistroMetrados();
+
+  //   // Re-marcar el estado de cada fila según `estadosMeses`
+  //   this.estadoMeses = (this.estadoMeses ?? []).map((m: any) => {   // ✅ .this.estadoMeses (array) → .map
+  //     const vp = this.valorPlanificadoPorMes[m.codigo_mes] ?? 0;
+  //     const ev = Number(m.valor_ejecutado) || 0;
+  //     const avance = vp > 0 ? (ev / vp) * 100 : 0;
+  //     const desviacion = vp - ev;
+
+  //     const estado = this.esMesAprobado(m.codigo_mes)
+  //       ? 'APROBADO'
+  //       : (m.ultimo_registro ? 'EN_PROCESO' : 'SIN_REGISTRO');
+
+  //     return {
+  //       ...m,
+  //       valor_planificado: vp,
+  //       avance: avance,
+  //       desviacion: desviacion,
+  //       estado: estado
+  //     };
+  //   });
+  // }
+
   private async recargarEstadosYRefrescarVista3(): Promise<void> {
-    // Recargar la data del backend
     await this.cargarEstadoRegistroMetrados();
-
-    // Re-marcar el estado de cada fila según `estadosMeses`
-    this.estadoMeses = (this.estadoMeses ?? []).map((m: any) => {   // ✅ .this.estadoMeses (array) → .map
-      const vp = this.valorPlanificadoPorMes[m.codigo_mes] ?? 0;
-      const ev = Number(m.valor_ejecutado) || 0;
-      const avance = vp > 0 ? (ev / vp) * 100 : 0;
-      const desviacion = vp - ev;
-
-      const estado = this.esMesAprobado(m.codigo_mes)
-        ? 'APROBADO'
-        : (m.ultimo_registro ? 'EN_PROCESO' : 'SIN_REGISTRO');
-
-      return {
-        ...m,
-        valor_planificado: vp,
-        avance: avance,
-        desviacion: desviacion,
-        estado: estado
-      };
-    });
   }
+
+  /** EV por mes ya calculado en BD (Σ total × precio). Devuelve { 'YYYY-MM': monto } */
+  private async calcularValorEjecutadoPorMes(): Promise<Record<string, number>> {
+    const resp = await this.RecursosHumanosService.valorEjecutadoPorMes({
+      id_proyecto: this.id_proyecto
+    });
+    const mapa: Record<string, number> = {};
+    for (const m of (resp?.meses ?? [])) {
+      mapa[m.codigo_mes] = Number(m.valor_ejecutado) || 0;
+    }
+    return mapa;
+  }
+
 }

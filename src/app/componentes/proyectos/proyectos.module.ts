@@ -73,6 +73,8 @@ import { AlmacenModule } from '../almacen/almacen.module';
 import { RecursosHumanosModule } from '../recursos-humanos/recursos-humanos.module';
 import { EquiposHerramientasComponent } from './principal/equipos-herramientas/equipos-herramientas.component';
 import { SubcontratosComponent } from './principal/subcontratos/subcontratos.component';
+import { ConfiguracionEvmComponent } from './principal/configuracion-evm/configuracion-evm.component';
+import { IndicadoresEvmComponent } from './principal/indicadores-evm/indicadores-evm.component';
 
 @NgModule({
   declarations: [
@@ -110,6 +112,8 @@ import { SubcontratosComponent } from './principal/subcontratos/subcontratos.com
     AddproybiplanComponent,
     EquiposHerramientasComponent,
     SubcontratosComponent,
+    ConfiguracionEvmComponent,
+    IndicadoresEvmComponent,
     
   ],
   imports: [

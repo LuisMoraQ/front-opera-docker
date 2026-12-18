@@ -679,8 +679,17 @@
                             <ng-container *ngIf="tab.get('menu_proyecto_seleccionado').value == 14">
                               <app-subcontratos [tabproyecto]="tab"></app-subcontratos>
                             </ng-container>
+
                             <ng-container *ngIf="tab.get('menu_proyecto_seleccionado').value == 15">
                               <app-rh-por-partida [tabproyecto]="tab"></app-rh-por-partida>
+                            </ng-container>
+
+                            <ng-container *ngIf="tab.get('menu_proyecto_seleccionado').value == 16">
+                              <app-configuracion-evm [tabproyecto]="tab"></app-configuracion-evm>
+                            </ng-container>
+
+                            <ng-container *ngIf="tab.get('menu_proyecto_seleccionado').value == 17">
+                              <app-indicadores-evm [tabproyecto]="tab"></app-indicadores-evm>
                             </ng-container>
                           </app-card>
                         </div>

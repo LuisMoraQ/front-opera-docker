@@ -1807,68 +1807,76 @@ export class RhPorPartidaComponent implements OnInit {
     }
   }
 
-  procesarVinculacionMasiva(): void {
-    const arrayUsuariosIds = Array.from(this.usuariosSeleccionadosSet); // IDs reales de BD seleccionados
-    const arrayActividadesIds = Array.from(this.actividadesSeleccionadasSet); // IDs de actividades seleccionadas
+  async procesarVinculacionMasiva(): Promise<void> {
+    const arrayUsuariosIds = Array.from(this.usuariosSeleccionadosSet);
+    const arrayActividadesIds = Array.from(this.actividadesSeleccionadasSet);
 
     if (arrayUsuariosIds.length === 0 || arrayActividadesIds.length === 0) {
-      // alert('Debe seleccionar al menos un usuario y una actividad.');
       this.toaster.error(
         'Debe seleccionar al menos un usuario y una actividad.',
         '',
-        {
-          closeButton: false,
-          positionClass: 'toast-bottom-right',
-          timeOut: 4000,
-        }
+        { closeButton: false, positionClass: 'toast-bottom-right', timeOut: 4000 }
       );
       return;
     }
 
-    // Recorrer todas las actividades
+    const actividadesModificadas: any[] = [];
+
     this.listaEstructuradaActividades.forEach(grupo => {
-      (grupo.actividades || []).forEach(act => {
+      (grupo.actividades || []).forEach((act: any) => {
         const actKey = this.getActividadIdKey(act);
+        if (!this.actividadesSeleccionadasSet.has(actKey)) return;
 
-        // Si la actividad fue seleccionada en el checkbox
-        if (this.actividadesSeleccionadasSet.has(actKey)) {
-          let idsExistentes: string[] = [];
+        let idsExistentes: string[] = [];
+        if (act.usuarios && act.usuarios !== 'SR') {
+          const separador = act.usuarios.includes('|') ? '|' : ',';
+          idsExistentes = act.usuarios
+            .split(separador)
+            .map((id: string) => id.trim())
+            .filter((id: string) => id !== '' && id !== 'SR');
+        }
 
-          // Leer los IDs actuales si la actividad ya tenía asignación
-          if (act.usuarios && act.usuarios !== 'SR') {
-            const separador = act.usuarios.includes('|') ? '|' : ',';
-            idsExistentes = act.usuarios
-              .split(separador)
-              .map((id: string) => id.trim())
-              .filter((id: string) => id !== '' && id !== 'SR');
+        const idsCombinados = Array.from(new Set<string>([...idsExistentes, ...arrayUsuariosIds]));
+
+        const nuevoValor = idsCombinados
+          .map(id => ({ id, idx: this.mapIdUserToIndexGlobal.get(parseInt(id, 10)) ?? 999999 }))
+          .sort((a, b) => a.idx - b.idx)
+          .map(x => x.id)
+          .join(',');
+
+        if (nuevoValor !== act.usuarios) {
+          act.usuarios = nuevoValor;
+          if (!act.fecha && this.diaSeleccionado) {
+            act.fecha = this.diaSeleccionado.fecha;
           }
-
-          // Acumular los usuarios seleccionados junto a los que ya tenía sin duplicar
-          const setIdsUnicos = new Set<string>([...idsExistentes, ...arrayUsuariosIds]);
-          const idsCombinados = Array.from(setIdsUnicos);
-
-          // Mapear con su indexGlobal para ordenar correlativamente
-          const listaConIndex: { indexGlobal: number; idUsuario: string }[] = [];
-          idsCombinados.forEach(idUserStr => {
-            const idNum = parseInt(idUserStr, 10);
-            const idxGlobal = this.mapIdUserToIndexGlobal.get(idNum) ?? 999999;
-            listaConIndex.push({ indexGlobal: idxGlobal, idUsuario: idUserStr });
-          });
-
-          // Ordenar según el correlativo del personal (1, 2, 3...)
-          listaConIndex.sort((a, b) => a.indexGlobal - b.indexGlobal);
-
-          // Asignar los IDs a la actividad usando COMA como separador
-          act.usuarios = listaConIndex.map(item => item.idUsuario).join(',');
+          actividadesModificadas.push(act);
         }
       });
     });
 
-    // Reorganizar las cabeceras (para que si ahora comparten 1,2,3 pasen a la cuadrilla correspondiente)
-    this.reestructurarYRecalcular();
+    if (actividadesModificadas.length === 0) {
+      this.toggleModoVincularPersonal();
+      return;
+    }
 
-    // Desactivar modo vinculación
-    this.toggleModoVincularPersonal();
+    this.mostrar_carga_todo = true;
+    try {
+      // Persistir cada actividad modificada (sin recargar en cada iteración)
+      for (const act of actividadesModificadas) {
+        await this.persistirActividad(act, 'GUARDAR', false);
+      }
+
+      // Recargar desde BD para reflejar el estado oficial
+      await this.recargarTablaActividades();
+      this.recalcularTodo();
+
+      this.toggleModoVincularPersonal();
+    } catch (error) {
+      console.error('Error al guardar la vinculación masiva:', error);
+      SwalService.error();
+    } finally {
+      this.mostrar_carga_todo = false;
+    }
   }
 
   reestructurarYRecalcular(): void {
@@ -2897,7 +2905,10 @@ export class RhPorPartidaComponent implements OnInit {
     }
   }
 
-  async listaractividadesagrupadas(anio_mes: string, dia?: string) {
+  // Dentro de tu clase RhPorPartidaComponent
+
+  async listarActividadesAgrupadas(anio_mes: string, dia?: string) {
+    this.mostrar_carga_todo = true;
     try {
       const payload: any = {
         id_proyecto: this.id_proyecto,
@@ -2908,13 +2919,19 @@ export class RhPorPartidaComponent implements OnInit {
         payload.dia = dia;
       }
 
+      // 👇 Aquí esperamos la promesa que devuelve el servicio
       const data = await this.RecursosHumanosService.listaractividadesagrupadas(payload);
-
+      console.log('data', data)
+      // Asignación de datos
       this.cargos = data?.cargos || [];
       this.partidas = data?.partidas || [];
-      this.horasJornadaDia = data?.horas_jornada_dia || 8.5;
+
+      this.horasJornadaDia = data?.horas_jornada_dia ;
+
     } catch (error) {
       console.error("Error al cargar actividades agrupadas:", error);
+    } finally {
+      this.mostrar_carga_todo = false;
     }
   }
 
@@ -3205,27 +3222,35 @@ export class RhPorPartidaComponent implements OnInit {
 
   async seleccionDiaResumen(dia: any) {
     this.mostrar_carga_todo = true;
-    // await this.cargarPresupuesto();
 
-    // Si hace clic en el mismo día seleccionado, se desselecciona y se carga el acumulado mensual
     if (this.diaSeleccionadoResumen === dia) {
       this.diaSeleccionadoResumen = null;
     } else {
       this.diaSeleccionadoResumen = dia;
     }
 
-    const mesSelect = this.mesesVinculo[this.mesSeleccionadoVinculo];
-    const anioMesFormateado = mesSelect.dias[0].fecha.substring(0, 7);
+    try {
+      // ⚠️ Asegúrate de usar el arreglo correcto. Si en la subvista 3 usas 'this.meses', cámbialo.
+      const mesSelect = this.mesesVinculo[this.mesSeleccionadoVinculo] || this.meses[this.mesSeleccionadoResumen];
 
-    if (this.diaSeleccionadoResumen && this.diaSeleccionadoResumen.fecha) {
-      // Envia el día específico
-      await this.listaractividadesagrupadas(anioMesFormateado, this.diaSeleccionadoResumen.fecha);
-    } else {
-      // Envia sin parámetro 'dia' para retornar el acumulado del mes
-      await this.listaractividadesagrupadas(anioMesFormateado);
+      if (!mesSelect || !mesSelect.dias || mesSelect.dias.length === 0) return;
+
+      const anioMesFormateado = mesSelect.dias[0].fecha.substring(0, 7);
+
+      if (this.diaSeleccionadoResumen && this.diaSeleccionadoResumen.fecha) {
+        // Envia el día específico (A mayúscula)
+        await this.listarActividadesAgrupadas(anioMesFormateado, this.diaSeleccionadoResumen.fecha);
+      } else {
+        // Envia sin parámetro 'dia' (A mayúscula)
+        await this.listarActividadesAgrupadas(anioMesFormateado);
+      }
+    } catch (error) {
+      console.error("Error en seleccionDiaResumen:", error);
+    } finally {
+      this.mostrar_carga_todo = false;
     }
-
-    this.mostrar_carga_todo = false;
   }
+
+
 }
 

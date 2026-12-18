@@ -698,6 +698,7 @@
         </div>
     </ng-container>
     <ng-container *ngIf="subvista == 3">
+        <!-- CALENDARIO Y SELECTOR DE MES -->
         <div class="col-12 d-flex pl-0 mb-3">
             <mat-form-field appearance="outline" class="mff-reduc my-form-field col-3" [floatLabel]="'always'">
                 <mat-label>Mes</mat-label>
@@ -707,6 +708,7 @@
                     </option>
                 </select>
             </mat-form-field>
+
             <div class="col-9 px-0" style="overflow: auto">
                 <table class="mini-tabla tab-10 table-bordered w-100">
                     <thead class="text-center">
@@ -723,78 +725,133 @@
                             <td>ESTADO</td>
                             <td *ngFor="let dia of dias; let i = index" (click)="seleccionDiaResumen(dia)"
                                 [ngClass]="{'diaSeleccionado': diaSeleccionadoResumen == dia}" style="cursor: pointer;">
-
-                                <!-- 1. Si estado es 1: Check verde -->
                                 <i *ngIf="dia.estado === 1" class="fa fa-check-circle text-success"
                                     style="font-size: 16px;"></i>
-
-                                <!-- 2. Si estado es 0 y la fecha es menor a hoy: Cruz roja -->
                                 <i *ngIf="dia.estado === 0 && dia.fecha < fechaHoyVinculo"
                                     class="fa fa-times-circle text-danger" style="font-size: 16px;"></i>
-
-                                <!-- 3. Si la fecha es igual o mayor a hoy y estado es 0: Queda vacío -->
                             </td>
                         </tr>
                     </tbody>
                 </table>
             </div>
         </div>
+
+        <!-- INDICADOR DE HORAS DE JORNADA -->
+        <div class="col-12 px-0 mb-2 d-flex justify-content-end">
+            <div class="alert alert-info py-1 px-3 m-0" style="font-size: 12px;">
+                <b>Horas Jornada por día:</b> {{ horasJornadaDia || 8.5 }} hrs
+            </div>
+        </div>
+
+        <!-- TABLA DE ACTIVIDADES Y PARTIDAS -->
         <div class="col-12 px-0" style="overflow: auto">
-            <table class="tab-10 table-bordered table-striped text-center align-middle">
+            <table class="tab-10 table-bordered table-striped text-center align-middle"
+                style="table-layout: auto; width: 100%;">
                 <thead class="table-dark">
                     <tr>
-                        <th rowspan="2">N°</th>
-                        <th rowspan="2">DESCRIPCIÓN DE ACTIVIDADES REALIZADAS</th>
-                        <th rowspan="2">Ubicación / Frente de trabajo</th>
-                        <th rowspan="2">Usuarios Vinculados</th>
+                        <th rowspan="2" style="width: 30px;">N°</th>
+                        <th rowspan="2" style="min-width: 250px;">DESCRIPCIÓN DE ACTIVIDADES REALIZADAS</th>
+                        <th rowspan="2" style="min-width: 100px;">Ubicación / Frente de trabajo</th>
+                        <th rowspan="2" style="min-width: 110px; max-width: 110px;">Usuarios Vinculados</th>
 
-                        <!-- Grupo 1: Número de Trabajadores -->
-                        <th [attr.colspan]="cargos?.length || 1">
-                            Cuadrilla (Número Trabajadores)
-                        </th>
+                        <!-- 1. Número de Trabajadores -->
+                        <th colspan="3">Número Trabajadores</th>
 
-                        <!-- Grupo 2: Días/Hombre Procesados -->
-                        <th [attr.colspan]="cargos?.length || 1">
-                            Cantidad Utilizada por día (DH)
-                        </th>
+                        <!-- 2. Cuadrilla Utilizada por día (DH) -->
+                        <th colspan="3">Cuadrilla Utilizada por día (DH)</th>
 
-                        <th rowspan="2">Horas Laboradas</th>
-                        <th rowspan="2">Recurso Utilizado</th>
+                        <!-- Columna Cuadrilla (Texto) -->
+                        <th rowspan="2" style="min-width: 100px;">Cuadrilla</th>
+
+                        <!-- 3. Cantidad Utilizada por día -->
+                        <th colspan="3">Cantidad utilizada por día</th>
+
+                        <!-- Resto de columnas -->
+                        <th rowspan="2" style="min-width: 90px;">Horas laboradas</th>
+                        <th rowspan="2" style="min-width: 100px;">Recurso Utilizado</th>
+                        <th rowspan="2" style="min-width: 80px;">Tipo de Trabajo</th>
                     </tr>
                     <tr>
-                        <!-- Columnas Cuadrilla -->
-                        <th *ngFor="let cargo of cargos">
-                            {{ cargo.abreviatura }}
-                        </th>
-                        <!-- Columnas DH -->
-                        <th *ngFor="let cargo of cargos">
-                            {{ cargo.abreviatura }}
-                        </th>
+                        <!-- Subcabeceras OP, OF, PE -->
+                        <th style="width: 40px;">OP</th>
+                        <th style="width: 40px;">OF</th>
+                        <th style="width: 40px;">PE</th>
+
+                        <th style="width: 40px;">OP</th>
+                        <th style="width: 40px;">OF</th>
+                        <th style="width: 40px;">PE</th>
+
+                        <th style="width: 40px;">OP</th>
+                        <th style="width: 40px;">OF</th>
+                        <th style="width: 40px;">PE</th>
                     </tr>
                 </thead>
 
                 <tbody>
                     <ng-container *ngFor="let partida of partidas">
-                        <!-- FILA DE LA PARTIDA (TOTALES) -->
-                        <tr class="fw-bold table-secondary text-start">
-                            <td class="text-center">{{ partida.item }}</td>
-                            <td class="text-left">{{ partida.descripcion }}</td>
+                        <!-- FILA DE LA PARTIDA (TOTALES) - CON DIFERENCIA VISUAL -->
+                        <tr class="fw-bold table-secondary text-dark"
+                            style="border-top: 2px solid #6c757d; background-color: #e2e3e5 !important;">
+                            <td class="text-center fw-bold">
+                                <i class="fa fa-caret-down mr-1" *ngIf="partida.unidad"></i> {{ partida.item }}
+                            </td>
+                            <td class="text-left fw-bold">{{ partida.descripcion }}</td>
                             <td></td>
                             <td></td>
 
-                            <!-- Totales Cuadrilla por Cargo -->
-                            <td *ngFor="let cargo of cargos" class="text-center fw-bold">
-                                {{ (partida.cuadrilla_total?.[cargo.key_cargo] || 0) | number:'1.2-2' }}
+                            <!-- 1. Totales Nº Trabajadores (OP, OF, PE) -->
+                            <td class="text-center fw-bold">
+                                {{ (partida.cuadrilla_total?.['O2 - I'] || 0) + (partida.cuadrilla_total?.['O2 - II'] ||
+                                0) | number:'1.2-2' }}
+                            </td>
+                            <td class="text-center fw-bold">
+                                {{ (partida.cuadrilla_total?.['O - I'] || 0) + (partida.cuadrilla_total?.['O - II'] ||
+                                0) | number:'1.2-2' }}
+                            </td>
+                            <td class="text-center fw-bold">
+                                {{ (partida.cuadrilla_total?.['P - I'] || 0) | number:'1.2-2' }}
                             </td>
 
-                            <!-- Totales DH por Cargo -->
-                            <td *ngFor="let cargo of cargos" class="text-center fw-bold text-primary">
-                                {{ (partida.cantidad_utilizada_dh_total?.[cargo.key_cargo] || 0) | number:'1.2-2' }}
+                            <!-- 2. Totales DH (OP, OF, PE) -->
+                            <td class="text-center fw-bold text-primary">
+                                {{ (partida.cantidad_utilizada_dh_total?.['O2 - I'] || 0) +
+                                (partida.cantidad_utilizada_dh_total?.['O2 - II'] || 0) | number:'1.2-2' }}
+                            </td>
+                            <td class="text-center fw-bold text-primary">
+                                {{ (partida.cantidad_utilizada_dh_total?.['O - I'] || 0) +
+                                (partida.cantidad_utilizada_dh_total?.['O - II'] || 0) | number:'1.2-2' }}
+                            </td>
+                            <td class="text-center fw-bold text-primary">
+                                {{ (partida.cantidad_utilizada_dh_total?.['P - I'] || 0) | number:'1.2-2' }}
                             </td>
 
-                            <td></td>
+                            <!-- Cuadrilla Resumen -->
+                            <td class="text-center">{{ partida.cuadrilla_resumen || '-' }}</td>
+
+                            <!-- 3. Totales Cantidad Utilizada (OP, OF, PE) -->
                             <td class="text-center fw-bold text-success">
-                                S/ {{ (partida.costo_total_partida || 0) | number:'1.2-2' }}
+                                {{ (partida.cantidad_utilizada_total?.['O2 - I'] || 0) +
+                                (partida.cantidad_utilizada_total?.['O2 - II'] || 0) | number:'1.2-2' }}
+                            </td>
+                            <td class="text-center fw-bold text-success">
+                                {{ (partida.cantidad_utilizada_total?.['O - I'] || 0) +
+                                (partida.cantidad_utilizada_total?.['O - II'] || 0) | number:'1.2-2' }}
+                            </td>
+                            <td class="text-center fw-bold text-success">
+                                {{ (partida.cantidad_utilizada_total?.['P - I'] || 0) | number:'1.2-2' }}
+                            </td>
+
+                            <td></td>
+                            <td class="text-center fw-bold text-success">S/ {{ (partida.costo_total_partida || 0) |
+                                number:'1.2-2' }}</td>
+
+                            <!-- Metrado Diario en la Partida -->
+                            <td>
+                                <div class="d-flex  justify-content-center align-items-center">
+                                    <span class="fw-bold">{{ partida.metrado_diario | number:'1.2-2' }}</span>
+                                    <span class="badge bg-light text-dark border " style="margin-top: 0.15rem;">{{
+                                        partida.unidad }}</span>
+                                </div>
                             </td>
                         </tr>
 
@@ -803,40 +860,86 @@
                             <td>{{ act.numero }}</td>
                             <td class="text-start">{{ act.descripcion }}</td>
                             <td>{{ act.ubicacion || '-' }}</td>
-                            <td>{{ act.usuarios || '-' }}</td>
-
-                            <!-- Valores Cuadrilla -->
-                            <td *ngFor="let cargo of cargos">
-                                <span *ngIf="(act.cuadrilla?.[cargo.key_cargo] || 0) > 0" class="badge bg-primary"
-                                    [title]="obtenerDetalleTooltip(act.usuarios_detalle, cargo.key_cargo)">
-                                    {{ act.cuadrilla[cargo.key_cargo] | number:'1.2-2' }}
-                                </span>
-                                <span *ngIf="!(act.cuadrilla?.[cargo.key_cargo])" class="text-muted">
-                                    0.00
-                                </span>
+                            <td class="text-center text-truncate"
+                                style="max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                                [title]="act.nombres_usuarios?.join(', ')">
+                                {{ act.nombres_usuarios?.join(', ') || '-' }}
                             </td>
 
-                            <!-- Valores Calculados DH -->
-                            <td *ngFor="let cargo of cargos">
-                                <span *ngIf="(act.cantidad_utilizada_dh?.[cargo.key_cargo] || 0) > 0"
-                                    class="fw-bold text-dark">
-                                    {{ act.cantidad_utilizada_dh[cargo.key_cargo] | number:'1.2-2' }}
+                            <!-- 1. Trabajadores (OP, OF, PE) -->
+                            <td class="text-center">
+                                <span *ngIf="((act.cuadrilla?.['O2 - I'] || 0) + (act.cuadrilla?.['O2 - II'] || 0)) > 0"
+                                    class="badge bg-primary">
+                                    {{ ((act.cuadrilla?.['O2 - I'] || 0) + (act.cuadrilla?.['O2 - II'] || 0)) |
+                                    number:'1.2-2' }}
                                 </span>
-                                <span *ngIf="!(act.cantidad_utilizada_dh?.[cargo.key_cargo])" class="text-muted">
-                                    0.00
+                                <span
+                                    *ngIf="((act.cuadrilla?.['O2 - I'] || 0) + (act.cuadrilla?.['O2 - II'] || 0)) === 0"
+                                    class="text-muted">0.00</span>
+                            </td>
+                            <td class="text-center">
+                                <span *ngIf="((act.cuadrilla?.['O - I'] || 0) + (act.cuadrilla?.['O - II'] || 0)) > 0"
+                                    class="badge bg-primary">
+                                    {{ ((act.cuadrilla?.['O - I'] || 0) + (act.cuadrilla?.['O - II'] || 0)) |
+                                    number:'1.2-2' }}
                                 </span>
+                                <span *ngIf="((act.cuadrilla?.['O - I'] || 0) + (act.cuadrilla?.['O - II'] || 0)) === 0"
+                                    class="text-muted">0.00</span>
+                            </td>
+                            <td class="text-center">
+                                <span *ngIf="(act.cuadrilla?.['P - I'] || 0) > 0" class="badge bg-primary">
+                                    {{ (act.cuadrilla?.['P - I'] || 0) | number:'1.2-2' }}
+                                </span>
+                                <span *ngIf="!(act.cuadrilla?.['P - I'])" class="text-muted">0.00</span>
                             </td>
 
-                            <td>{{ act.horas_laborada || '00:00:00' }} hrs</td>
-                            <td class="text-end fw-bold">
-                                S/ {{ (act.costo_actividad || 0) | number:'1.2-2' }}
+                            <!-- 2. DH (OP, OF, PE) -->
+                            <td class="text-center fw-bold text-dark">
+                                {{ ((act.cantidad_utilizada_dh?.['O2 - I'] || 0) + (act.cantidad_utilizada_dh?.['O2 -
+                                II'] || 0)) | number:'1.2-2' }}
+                            </td>
+                            <td class="text-center fw-bold text-dark">
+                                {{ ((act.cantidad_utilizada_dh?.['O - I'] || 0) + (act.cantidad_utilizada_dh?.['O - II']
+                                || 0)) | number:'1.2-2' }}
+                            </td>
+                            <td class="text-center fw-bold text-dark">
+                                {{ (act.cantidad_utilizada_dh?.['P - I'] || 0) | number:'1.2-2' }}
+                            </td>
+
+                            <!-- Cuadrilla Resumen -->
+                            <td class="text-center fw-bold text-muted">{{ act.cuadrilla_resumen || '-' }}</td>
+
+                            <!-- 3. Cantidad Utilizada (OP, OF, PE) -->
+                            <td class="text-center fw-bold text-success">
+                                {{ ((act.cantidad_utilizada?.['O2 - I'] || 0) + (act.cantidad_utilizada?.['O2 - II'] ||
+                                0)) | number:'1.2-2' }}
+                            </td>
+                            <td class="text-center fw-bold text-success">
+                                {{ ((act.cantidad_utilizada?.['O - I'] || 0) + (act.cantidad_utilizada?.['O - II'] ||
+                                0)) | number:'1.2-2' }}
+                            </td>
+                            <td class="text-center fw-bold text-success">
+                                {{ (act.cantidad_utilizada?.['P - I'] || 0) | number:'1.2-2' }}
+                            </td>
+
+                            <td>{{ act.horas_laborada || '00:00:00' }}</td>
+                            <td class="text-end fw-bold">S/ {{ (act.costo_actividad || 0) | number:'1.2-2' }}</td>
+
+                            <!-- Tipo de Trabajo en la Actividad -->
+                            <td class="text-center">
+                                <span class="badge w-100" [ngClass]="{
+                                'bg-info': act.tipo === 'TC',
+                                'bg-success': act.tipo === 'TP',
+                                'bg-danger': act.tipo === 'TNC',
+                                'bg-primary': act.tipo === 'TT',
+                                'bg-secondary': !act.tipo
+                            }">{{ act.tipo || 'N/A' }}</span>
                             </td>
                         </tr>
                     </ng-container>
 
-                    <!-- MENSAJE TABLA VACÍA -->
                     <tr *ngIf="!partidas || partidas.length === 0">
-                        <td [attr.colspan]="6 + ((cargos?.length || 0) * 2)" class="text-center py-4 text-muted">
+                        <td colspan="15" class="text-center py-4 text-muted">
                             No se encontraron actividades en el periodo seleccionado.
                         </td>
                     </tr>

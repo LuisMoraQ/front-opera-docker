@@ -87,26 +87,26 @@
                       <td>
                         <div class="w-100 d-flex justify-content-between ">
                           <div style="opacity: 0.6;">S/.</div>
-                          <div>{{row.parcial | number:'0.2-2'}}</div>
+                          <div>{{row.parcial | truncarDecimales: decimalesVisualizacion}}</div>
                         </div>
                       </td>
                       <td>
                         <div class="w-100 d-flex justify-content-between ">
                           <div style="opacity: 0.6;">S/.</div>
-                          <div>{{row.reqsol | number:'0.2-2'}}</div>
+                          <div>{{row.reqsol | truncarDecimales: decimalesVisualizacion}}</div>
                         </div>
                       </td>
                       <td>
                         <div class="w-100 d-flex justify-content-between ">
                           <div style="opacity: 0.6;">S/.</div>
-                          <div>{{row.presupuestoEjecutado | number:'0.2-2'}}</div>
+                          <div>{{row.presupuestoEjecutado | truncarDecimales: decimalesVisualizacion}}</div>
                         </div>
                       </td>
                       <td>
 
                         <div class="w-100 d-flex justify-content-between ">
                           <div style="opacity: 0.6;">S/.</div>
-                          <div>{{row.saldo | number:'0.2-2'}}</div>
+                          <div>{{row.saldo | truncarDecimales: decimalesVisualizacion}}</div>
                         </div>
                       </td>
                       <td class="text-right" [class.text-success]="row.porcentaje >= 0"
@@ -165,7 +165,9 @@
                   <ng-container *ngIf="tablaRequerimientos.length;else notablaRequerimientos">
                     <tr *ngFor="let row of tablaRequerimientos; let i = index" (click)="selTablaReq(row,i)"
                       [ngClass]="{'highlight':this.filSelReq == i}">
-                      <td class="text-center">{{'E-'+row.idfila}}</td>
+                      <td class="text-center">
+                        {{ 'E-' + row.idfila + (row.indrep > 0 ? '-' + row.indrep : '') }}
+                      </td>
                       <td [ngbTooltip]="row.descripcion" container="body" appAnchocol [ancho]="200">
                         <div style=" overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                           {{row.descripcion}}
@@ -308,7 +310,9 @@
                     [hidden]="!row.visible">
 
                     <td class="text-center">
-                      <ng-container *ngIf="row.index_elemento!==0; else servicio">{{'E-'+ row.id_fila}}</ng-container>
+                      <ng-container *ngIf="row.index_elemento!==0; else servicio">{{ 'E-' + row.id_fila + (row.ind_rep >
+                        0
+                        ? '-' + row.ind_rep : '') }}</ng-container>
                       <ng-template #servicio>
                         <div class="w-100" style="cursor: pointer;"
                           (click)="row.icomost == '0' ? toggleOn(row, i) : toggleOff(row, i)">
@@ -445,6 +449,14 @@
             <label for="switch-p-1" class="cr"></label>
           </div>
         </div>
+        <mat-form-field appearance="outline" class="mff-reduc col-2">
+          <mat-label>Decimales</mat-label>
+          <mat-select [(ngModel)]="decimalesVisualizacion" (ngModelChange)="cambiarDecimales($event)">
+            <mat-option *ngFor="let d of opcionesDecimales" [value]="d">
+              {{ d }} decimales
+            </mat-option>
+          </mat-select>
+        </mat-form-field>
         <mat-form-field appearance="outline" class="mff-reduc col-2" *ngIf="verDetalle">
           <mat-label>Detalle</mat-label>
           <mat-select [(ngModel)]="verDetalle" (ngModelChange)="cambioDetalle()">
@@ -536,9 +548,14 @@
                   </td>
                   <td [ngClass]="{'static2 ': columnasEstatica, 'bg-white':row.item !== 0 && columnasEstatica}"
                     appAnchocol [ancho]="250">
-
-                    <div class="recortatext1l" placement="top" ngbTooltip="{{row.descripcion}}" container="body">
-                      {{row.descripcion}}
+                    <div class="d-flex align-items-center">
+                      <div class="recortatext1l flex-fill" style="min-width: 0;" placement="top"
+                        ngbTooltip="{{row.descripcion}}" container="body">
+                        {{row.descripcion}}
+                      </div>
+                      <i *ngIf="excedeRegistro(row, i)"
+                        class="fa fa-exclamation-triangle text-danger ml-1 flex-shrink-0" style="cursor: help;"
+                        placement="top" container="body" [ngbTooltip]="detalleExceso(row, i)"></i>
                     </div>
                   </td>
                   <td>{{row.placa}}</td>
@@ -548,7 +565,8 @@
                     <ng-container *ngIf="row.tipo !=='GLOBAL' && row.tipo !== 'MES'">
                       <td class="text-center" *ngFor="let dia of row.planilla;let j = index"
                         [ngClass]="{'bg-info': i === celdaSel[0] && j === celdaSel[1] }" (click)="seleccionCelda(i,j)">
-                        <ng-container *ngIf="dia?.horas_dia">{{dia.horas_dia | number:'0.2-2'}}</ng-container>
+                        <ng-container *ngIf="dia?.horas_dia">{{dia.horas_dia | truncarDecimales:
+                          decimalesVisualizacion}}</ng-container>
                       </td>
                     </ng-container>
                     <ng-container *ngIf="row.tipo == 'GLOBAL' || row.tipo == 'MES'">
@@ -565,7 +583,7 @@
 
                     </td>
                   </ng-template>
-                  <td class="text-center">{{row.total_hm | number:'0.2-2'}}</td>
+                  <td class="text-center">{{row.total_hm | truncarDecimales: decimalesVisualizacion}}</td>
                   <td class="text-right">
                     <ng-container *ngIf="row.item !== 0">
                       <span class="float-left text-muted">S/</span>
@@ -580,7 +598,7 @@
                           {{row.parcial | number:'0.2-2'}}
                         </ng-container>
                         <ng-template #tipGlob>
-                          {{row.total_registrado | number:'0.2-2'}}
+                          {{row.total_registrado | truncarDecimales: decimalesVisualizacion}}
                         </ng-template>
                       </span>
                     </ng-container>
@@ -660,13 +678,23 @@
                     <div class="fw-bold">Unidad</div>
                     <input type="text" class="form-control form-control-sm" formControlName="unidad">
                   </div>
-                  <div class="fw-bold">Total Tiempo Programado</div>
+                  <!-- <div class="fw-bold">Total Tiempo Programado</div>
                   <input type="text" class="form-control form-control-sm" formControlName="tiempo_programado">
                   <div class="fw-bold">Total tiempo utilizado</div>
                   <input type="text" class="form-control form-control-sm" formControlName="tiempo_utilizado">
                   <div class="fw-bold">Saldo por utilizar</div>
-                  <input type="text" class="form-control form-control-sm" formControlName="saldo_utilizar">
+                  <input type="text" class="form-control form-control-sm" formControlName="saldo_utilizar"> -->
+                  <div class="fw-bold">Total Tiempo Programado</div>
+                  <input type="text" class="form-control form-control-sm" [value]="displayTruncado(tiempo_programado)"
+                    readonly>
 
+                  <div class="fw-bold">Total tiempo utilizado</div>
+                  <input type="text" class="form-control form-control-sm" [value]="displayTruncado(tiempo_utilizado)"
+                    readonly>
+
+                  <div class="fw-bold">Saldo por utilizar</div>
+                  <input type="text" class="form-control form-control-sm" [value]="displayTruncado(saldo_utilizar)"
+                    readonly>
                 </div>
               </div>
 
@@ -695,7 +723,9 @@
                     <div *ngIf="tipoSeleccionado === 'GLOBAL'" class="mb-2 p-2 bg-light border rounded">
                       <label class="fw-bold text-muted d-block mb-1" style="font-size: 11px;">FECHA ASIGNADA:</label>
                       <input type="date" class="form-control form-control-sm" formControlName="fechaRegistroGlobal"
-                        (change)="marcarComoEditado()">
+                        [attr.min]="obtenerMinFechaGlobal()" [attr.max]="obtenerMaxFechaGlobal()"
+                        [class.is-invalid]="errorFechaAsignada" (change)="marcarComoEditado()">
+                      <div *ngIf="errorFechaAsignada" class="text-danger small mt-1">{{ errorFechaAsignada }}</div>
                     </div>
 
                     <table class="table-bordered tab-10 w-100">
@@ -740,8 +770,7 @@
                         <ng-container *ngIf="tiempos.controls.length > 0; else noControls">
                           <ng-container *ngFor="let tiempo of tiempos.controls; let idx = index" [formGroupName]="idx">
 
-                            <tr
-                              [class.table-danger]="tiempo.errors?.['solapamiento'] || tiempo.errors?.['inicioMayor']">
+                            <tr [class.table-danger]="tiempo.invalid && tiempo.touched">
 
                               <!-- CONTROLES PARA H-M Y DIA (Horas: HH:mm) -->
                               <ng-container *ngIf="tipoSeleccionado === 'H-M' || tipoSeleccionado === 'DIA'">
@@ -796,7 +825,7 @@
                                 <button type="button" class="btn btn-sm btn-primary py-0 px-1 me-1"
                                   [ngClass]="{'btn-success': tiempo.get('idPartida')?.value}"
                                   ngbTooltip="Vincular a partida" container="body"
-                                  (click)="abrirModalVincularPartida(idx)">
+                                  (click)="abrirModalVincularPartida(idx)" [disabled]="!tiempo.valid">
                                   <i class="fa fa-link"></i>
                                 </button>
                                 <button type="button" class="btn btn-sm btn-secondary py-0 px-1 me-1"
@@ -864,7 +893,7 @@
                 </div>
               </div>
 
-              <div class="col-3  h-100">
+              <!-- <div class="col-3  h-100">
                 <div class="fw-bold" *ngIf="tipoSeleccionado == 'H-M' || tipoSeleccionado == 'DIA'">
                   <ng-container *ngIf="tipoSeleccionado == 'H-M'">Horas </ng-container> total dia
                 </div>
@@ -880,6 +909,38 @@
                     *ngIf="tipoSeleccionado == 'H-M' || tipoSeleccionado == 'DIA'">durante el Día</ng-container> </div>
                 <textarea class="form-control form-control-sm" formControlName="observaciones" rows="5"
                   (blur)="equipoEditado = true" placeholder="Observaciones..."></textarea>
+              </div> -->
+              <!-- COLUMNA 4: Totales del Día y Observaciones -->
+              <div class="col-3 h-100">
+                <!-- HORAS TOTAL DÍA (editable solo en H-M) -->
+                <div class="fw-bold" *ngIf="tipoSeleccionado == 'H-M' || tipoSeleccionado == 'DIA'">
+                  <ng-container *ngIf="tipoSeleccionado == 'H-M'">Horas </ng-container> total dia
+                </div>
+
+                <input type="number" class="form-control form-control-sm"
+                  *ngIf="tipoSeleccionado == 'H-M' || tipoSeleccionado == 'DIA'" [value]="displayTruncado(horas_dia)"
+                  [readonly]="tipoSeleccionado == 'DIA'" step="0.00001" min="0"
+                  (input)="limitar5Decimales($event); marcarComoEditado()" (blur)="onBlurHoras($event)">
+
+                <!-- COSTE UTILIZADO POR DÍA (siempre calculado, no editable) -->
+                <div class="fw-bold" *ngIf="tipoSeleccionado == 'H-M' || tipoSeleccionado == 'DIA'">
+                  Coste utilizado <ng-container *ngIf="tipoSeleccionado == 'H-M' || tipoSeleccionado == 'DIA'">por
+                    dia</ng-container>
+                </div>
+                <input type="text" class="form-control form-control-sm bg-light"
+                  *ngIf="tipoSeleccionado == 'H-M' || tipoSeleccionado == 'DIA'" [value]="displayTruncado(coste_dia)"
+                  readonly>
+
+                <!-- OBSERVACIONES (editable) -->
+                <div class="fw-bold">
+                  Observaciones de trabajos Realizado
+                  <ng-container *ngIf="tipoSeleccionado == 'H-M' || tipoSeleccionado == 'DIA'">durante el
+                    Día</ng-container>
+                </div>
+                <textarea class="form-control form-control-sm" rows="5"
+                  [value]="observaciones.value?.valor !== undefined ? observaciones.value.valor : (observaciones.value || '')"
+                  (blur)="observaciones.setValue($event.target.value); equipoEditado = true"
+                  placeholder="Observaciones..."></textarea>
               </div>
             </ng-container>
 
@@ -904,7 +965,7 @@
                     <tr>
                       <td class="font-weight-bold">Cantidad</td>
                       <td *ngFor="let mes of detalleMensual" class="text-right">
-                        {{ mes.cantidad | number:'0.2-2' }}
+                        {{ mes.cantidad | truncarDecimales: decimalesVisualizacion }}
                       </td>
                     </tr>
 
@@ -912,7 +973,7 @@
                     <tr>
                       <td class="font-weight-bold bg-light">Cantidad Acumulada</td>
                       <td *ngFor="let mes of detalleMensual; let i = index" class="text-right bg-light">
-                        {{ calcularAcumuladoCantidad(i) | number:'0.2-2' }}
+                        {{ calcularAcumuladoCantidad(i) | truncarDecimales: decimalesVisualizacion }}
                       </td>
                     </tr>
 
@@ -930,7 +991,7 @@
                       <td class="font-weight-bold bg-light">Parcial Acumulado</td>
                       <td *ngFor="let mes of detalleMensual; let i = index" class="text-right bg-light">
                         <span class="float-left text-muted">S/</span>
-                        {{ calcularAcumuladoParcial(i) | number:'0.2-2' }}
+                        {{ calcularAcumuladoParcial(i) | truncarDecimales: decimalesVisualizacion }}
                       </td>
                     </tr>
                   </tbody>
@@ -955,7 +1016,7 @@
                       <tr>
                         <td class="font-weight-bold">Cantidad</td>
                         <td *ngFor="let anio of resumenPorAnio" class="text-right">
-                          {{ anio.cantidad_total | number:'0.2-2' }}
+                          {{ anio.cantidad_total | truncarDecimales: decimalesVisualizacion }}
                         </td>
                       </tr>
 
@@ -986,193 +1047,6 @@
     </div>
   </ng-container>
 
-  <!-- <ng-container *ngIf="subvista == 3">
-    <div class="h-100 m-0  px-3 w-100">
-      <div class="col-12 d-flex px-0">
-        <mat-form-field appearance="outline" class="mff-reduc col-3">
-          <mat-label>Mes</mat-label>
-          <mat-select [(ngModel)]="mesSeleccionado" (ngModelChange)="cambioMes()">
-            <mat-option *ngFor="let mes of calendario; let i=index" [value]="i">
-              {{mes.mes_nombre}} - {{mes.anio}}
-            </mat-option>
-
-          </mat-select>
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="mff-reduc col-3">
-          <mat-label>Requerimiento</mat-label>
-          <mat-select [(ngModel)]="grupoSeleccionado" (ngModelChange)="cambioArea()">
-            <mat-option [value]="''">Todos</mat-option>
-            <mat-option *ngFor="let grupo of tablaRegActividades; let i = index" [value]="i">
-              {{grupo.descripcion}}
-            </mat-option>
-
-          </mat-select>
-        </mat-form-field>
-
-        <div class="col-3">
-          <label>Columnas Estaticas :</label>
-          <div class="switch switch-primary d-inline m-r-10" style="margin-left: 10px;">
-            <input type="checkbox" id="switch-p-1" [(ngModel)]='columnasEstatica'>
-            <label for="switch-p-1" class="cr"></label>
-          </div>
-        </div>
-      </div>
-      <div class="col-12 px-0">
-        <div class=" overflow-auto tabla-plantilla-completo">
-          <table class="table-bordered tab-10">
-            <thead class="text-center" style="position: sticky; top: 0;">
-              <tr [ngClass]="{'h-22': !calendarioFiltrado?.dias.length }">
-                <th rowspan="2" appAnchocol [ancho]="40" [ngClass]="{'static1h': columnasEstatica}">
-                  <div class="w-100" style="cursor: pointer;" (click)="toggleTodoNueva2()"
-                    title="Expandir/Contraer todos">
-                    <a *ngIf="todosExpandidosNueva2" style="color:red; width: 14px;">
-                      <i class="icofont icofont-caret-up"></i>
-                    </a>
-                    <a *ngIf="!todosExpandidosNueva2" style="color:#06bb06; width: 14px;">
-                      <i class="icofont icofont-caret-down"></i>
-                    </a>
-                  </div>
-                </th>
-                <th rowspan="2" appAnchocol [ancho]="150" [detalle]="true" [ngClass]="{'static2h': columnasEstatica}">
-                  MAQUINARIA Y EQUIPO</th>
-                <th rowspan="2" appAnchocol [ancho]="60">MODELO</th>
-                <th rowspan="2" appAnchocol [ancho]="80">TIPO REGISTRO</th>
-                <ng-container *ngIf="calendarioFiltrado">
-                  <th [colSpan]="calendarioFiltrado?.total_dias" class="mes-header">
-                    {{calendarioFiltrado?.mes_display}}
-                  </th>
-                </ng-container>
-
-                <th rowspan="2" appAnchocol [ancho]="60">TOTAL HM</th>
-                <th rowspan="2" appAnchocol [ancho]="80">P.U.</th>
-                <th rowspan="2" appAnchocol [ancho]="90">PARCIAL</th>
-                <th rowspan="2" appAnchocol [ancho]="80">ESTADO</th>
-              </tr>
-
-              <tr>
-
-                <ng-container *ngFor="let dia of calendarioFiltrado?.dias">
-                  <th class="dia-header" [ngClass]="{
-                            'laborable': dia.es_laborable,
-                            'no-laborable': !dia.es_laborable,
-                            'feriado': dia.feriado
-                        }" appAnchocol [ancho]="45">
-                    <div class="dia-numero">{{dia.dia_numero}}</div>
-                    <div class="dia-abreviatura">{{dia.dia_semana_corto}}</div>
-                  </th>
-                </ng-container>
-
-              </tr>
-            </thead>
-            <tbody>
-              <ng-container *ngIf="tablaPlanilla.length; else elseTemplate">
-                <tr *ngFor="let row of this.tablaPlanilla; let i = index"
-                  [ngClass]="{'font-weight-bolder':row.item == 0, 'highlight3': selFilPlan == i ,'cabecera-bg':row.item == 0}"
-                  (click)="selFilPlan=i" [hidden]="!row.visible">
-                  <td class="text-center"
-                    [ngClass]="{'static1 ': columnasEstatica, 'bg-white':row.item !== 0 && columnasEstatica}">
-                    <ng-container *ngIf="row.item !== 0; else toggleButton2">
-                      {{row.item}}
-                    </ng-container>
-                    <ng-template #toggleButton2>
-                      <div class="w-100" style="cursor: pointer;"
-                        (click)="row.icomost == '0' ? toggleOnNueva2(row, i) : toggleOffNueva2(row, i)">
-                        <a *ngIf="row.icomost == '0'" style="color:#06bb06; width: 14px;">
-                          <i class="icofont icofont-caret-down"></i>
-                        </a>
-                        <a *ngIf="row.icomost == '1'" style="color:red; width: 14px;">
-                          <i class="icofont icofont-caret-up"></i>
-                        </a>
-                      </div>
-                    </ng-template>
-                  </td>
-                  <td [ngClass]="{'static2 ': columnasEstatica, 'bg-white':row.item !== 0 && columnasEstatica}">
-                    <div class="recortatext1l" placement="top" ngbTooltip="{{row.descripcion}}" container="body">
-                      {{row.descripcion}}
-                    </div>
-                  </td>
-                  <td>{{row.placa}}</td>
-                  <td class="text-center">{{row.tipo_registro}}</td>
-                  <ng-container *ngIf="row.item !== 0; else cabecera">
-
-                    <ng-container *ngIf="row.tipo !== 'GLOBAL' && row.tipo !== 'MES'">
-                      <td class="text-center" *ngFor="let dia of row.planilla">
-                        <ng-container *ngIf="dia?.horas_dia">
-                          {{ dia.horas_dia * row.precio_unitario | number:'0.2-2' }}
-                        </ng-container>
-                      </td>
-                    </ng-container>
-
-                    <ng-container *ngIf="row.tipo === 'GLOBAL' || row.tipo === 'MES'">
-                      <td class="text-center" *ngFor="let dia of row.planilla">
-                        <ng-container *ngIf="dia">
-                          {{ (dia.costo_dia || row.total_registrado) | number:'0.2-2' }}
-                        </ng-container>
-                      </td>
-                    </ng-container>
-
-                  </ng-container>
-                  <ng-template #cabecera>
-                    <td [colSpan]="calendarioFiltrado?.total_dias">
-
-                    </td>
-                  </ng-template>
-                  <td class="text-center">{{row.total_hm}}</td>
-                  <td class="text-right">
-                    <ng-container *ngIf="row.item !== 0">
-                      <span class="float-left text-muted">S/</span>
-                      <span class="float-right"> {{row.precio_unitario | number:'0.2-2'}}</span>
-                    </ng-container>
-                  </td>
-                  <td>
-                    <ng-container *ngIf="row.item !== 0">
-                      <span class="float-left text-muted">S/</span>
-                      <span class="float-right"> {{row.parcial | number:'0.2-2'}}</span>
-                    </ng-container>
-                  </td>
-                  <td class="text-center">
-                    <span class="badge bg-success pos-badge" style="padding-top: 4px;"
-                      *ngIf="row.estado == 1">EJECUCION</span>
-                    <span class="badge bg-danger pos-badge" style="padding-top: 4px;"
-                      *ngIf="row.estado == 2">CULMINADO</span>
-                  </td>
-                </tr>
-              </ng-container>
-              <ng-template #elseTemplate>
-                <tr class="h-celda">
-                  <td class="mat-cell text-center" colspan="8">
-                    <label *ngIf="!buscando3">No se encontraron resultados</label>
-                    <div *ngIf="buscando3" class="preloader3 loader-block">
-                      <div class="circ1"></div>
-                      <div class="circ2"></div>
-                      <div class="circ3"></div>
-                      <div class="circ4"></div>
-                    </div>
-                  </td>
-                </tr>
-              </ng-template>
-            </tbody>
-            <tfoot *ngIf="sumaPorDiaPlanilla && sumaPorDiaPlanilla.length > 0"
-              style="background: #f8f9fa; font-weight: bold;">
-              <tr>
-                <th colspan="2" class="text-end fw-bold" [ngClass]="{'static1h': columnasEstatica}">TOTAL POR DÍA:</th>
-                <th colspan="2" class="text-end fw-bold"></th>
-                <th *ngFor="let total of sumaPorDiaPlanilla" class="text-center fw-bold">
-                  <span style="opacity: 0.6;">S/</span> {{ total | number:'0.2-2' }}
-                </th>
-                <th class="text-center fw-bold" colspan="2">TOTAL MES:</th>
-                <th class="text-end fw-bold text-primary text-right">
-                  <span style="opacity: 0.6;">S/</span> {{ totalMes | number:'1.2-2' }}
-                </th>
-                <th></th>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-
-      </div>
-    </div>
-  </ng-container> -->
   <ng-container *ngIf="subvista == 3">
     <div class="h-100 m-0 px-3 w-100">
       <div class="col-12 d-flex px-0 align-items-center">
@@ -1191,6 +1065,15 @@
             <mat-option [value]="''">Todos</mat-option>
             <mat-option *ngFor="let grupo of tablaRegActividades; let i = index" [value]="i">
               {{grupo.descripcion}}
+            </mat-option>
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="mff-reduc col-2">
+          <mat-label>Decimales</mat-label>
+          <mat-select [(ngModel)]="decimalesVisualizacion" (ngModelChange)="cambiarDecimales($event)">
+            <mat-option *ngFor="let d of opcionesDecimales" [value]="d">
+              {{ d }} decimales
             </mat-option>
           </mat-select>
         </mat-form-field>
@@ -1293,8 +1176,14 @@
                   </td>
 
                   <td [ngClass]="{'static2 ': columnasEstatica, 'bg-white':row.item !== 0 && columnasEstatica}">
-                    <div class="recortatext1l" placement="top" ngbTooltip="{{row.descripcion}}" container="body">
-                      {{row.descripcion}}
+                    <div class="d-flex align-items-center">
+                      <div class="recortatext1l flex-fill" style="min-width: 0;" placement="top"
+                        ngbTooltip="{{row.descripcion}}" container="body">
+                        {{row.descripcion}}
+                      </div>
+                      <i *ngIf="excedeRegistro(row, i)"
+                        class="fa fa-exclamation-triangle text-danger ml-1 flex-shrink-0" style="cursor: help;"
+                        placement="top" container="body" [ngbTooltip]="detalleExceso(row, i)"></i>
                     </div>
                   </td>
 
@@ -1309,7 +1198,8 @@
                       <ng-container *ngIf="row.tipo !== 'GLOBAL' && row.tipo !== 'MES'">
                         <td class="text-center" *ngFor="let dia of row.planilla">
                           <ng-container *ngIf="dia?.horas_dia">
-                            {{ (dia.costo_dia || (dia.horas_dia * row.precio_unitario)) | number:'0.2-2' }}
+                            {{ (dia.costo_dia || (dia.horas_dia * row.precio_unitario)) | truncarDecimales:
+                            decimalesVisualizacion }}
                           </ng-container>
                         </td>
                       </ng-container>
@@ -1317,7 +1207,7 @@
                       <ng-container *ngIf="row.tipo === 'GLOBAL' || row.tipo === 'MES'">
                         <td class="text-center" *ngFor="let dia of row.planilla">
                           <ng-container *ngIf="dia">
-                            {{ (dia.costo_dia || row.precio_unitario) | number:'0.2-2' }}
+                            {{ (dia.costo_dia || row.precio_unitario) | truncarDecimales: decimalesVisualizacion }}
                           </ng-container>
                         </td>
                       </ng-container>
@@ -1333,7 +1223,7 @@
 
                           <!-- Celda de Horas -->
                           <td class="text-center bg-light-cell border-end-0">
-                            <small>{{ dia.horas_dia }}</small>
+                            <small>{{ dia.horas_dia | truncarDecimales: decimalesVisualizacion}}</small>
                           </td>
 
                           <!-- Celda de Precio Unitario -->
@@ -1360,7 +1250,7 @@
                     </td>
                   </ng-template>
 
-                  <td class="text-center">{{row.total_hm}}</td>
+                  <td class="text-center">{{row.total_hm | truncarDecimales: decimalesVisualizacion}}</td>
                   <td class="text-right">
                     <ng-container *ngIf="row.item !== 0">
                       <span class="float-left text-muted">S/</span>
@@ -1407,12 +1297,12 @@
                 <!-- Ajusta dinámicamente los colspan del footer -->
                 <th *ngFor="let total of sumaPorDiaPlanilla" [attr.colspan]="mostrarDetalleHoras ? 2 : 1"
                   class="text-center fw-bold">
-                  <span style="opacity: 0.6;">S/</span> {{ total | number:'0.2-2' }}
+                  <span style="opacity: 0.6;">S/</span> {{ total | truncarDecimales: decimalesVisualizacion }}
                 </th>
 
                 <th class="text-center fw-bold" colspan="2">TOTAL MES:</th>
                 <th class="text-end fw-bold text-primary text-right">
-                  <span style="opacity: 0.6;">S/</span> {{ totalMes | number:'1.2-2' }}
+                  <span style="opacity: 0.6;">S/</span> {{ totalMes | truncarDecimales: decimalesVisualizacion }}
                 </th>
                 <th></th>
               </tr>
@@ -1433,33 +1323,46 @@
   </div>
   <div class="app-modal-body">
     <form [formGroup]="formServicio">
-      <div class="row ">
+      <div class="row">
         <mat-form-field appearance="outline" class="mff-reduc col-sm-12 col-12">
           <mat-label>Descripcion</mat-label>
           <input matInput type="text" autocomplete="off" maxlength="255" formControlName="descripcion"
             [maxLength]="150">
         </mat-form-field>
-        <!-- <mat-form-field appearance="outline" class="mff-reduc col-sm-12 col-12">
-          <mat-label>Fecha Solicitud</mat-label>
-          <input matInput type="date" formControlName="fecha_solicitada">
-        </mat-form-field> -->
 
+        <!-- ✅ Checkbox: crear equipos automáticos con saldo -->
+        <div class="col-12 mb-2 d-flex align-items-center">
+          <div class="switch switch-primary d-inline m-r-10">
+            <input type="checkbox" id="switch-auto-equipos" [checked]="crearEquiposAutomatico"
+              (change)="crearEquiposAutomatico = $event.target.checked">
+            <label for="switch-auto-equipos" class="cr"></label>
+          </div>
+          <label for="switch-auto-equipos" class="mb-0 ml-2" style="cursor:pointer">
+            Crear equipos automáticamente (saldo de todos los requerimientos)
+          </label>
+        </div>
+
+        <div class="col-12" *ngIf="crearEquiposAutomatico">
+          <small class="text-muted">
+            <i class="fa fa-info-circle"></i>
+            Se creará un equipo por cada requerimiento que aún tenga saldo pendiente
+            (cantidad requerida − cantidad ya creada).
+          </small>
+        </div>
       </div>
     </form>
   </div>
   <div class="app-modal-footer w-100">
     <div class="row px-3 justify-content-between">
-
       <button type="button" style="margin-right: 5px;" class="btn btn-sm btn-danger ripple"
         (click)="cerrarModalServicio()">Cerrar</button>
       <button type="button" style="margin-right: 5px;" class="btn btn-sm btn-success ripple"
-        (click)="agregarServicio()">
-        Guardar</button>
+        (click)="agregarServicio()">Guardar</button>
     </div>
   </div>
 </app-modal-basic>
 
-<app-modal-basic #modalEquipo [dialogClass]="'modal-lg modalgrande3'">
+<!-- <app-modal-basic #modalEquipo [dialogClass]="'modal-lg modalgrande3'">
   <div class="app-modal-header">
     <h4 class="modal-title tit-modal1"><b>Datos Equipo</b></h4>
     <button type="button" class="close basic-close" (click)="cerrarModalEquipo()">
@@ -1474,17 +1377,19 @@
             <mat-label>Requerimiento</mat-label>
             <select matNativeControl formControlName="fila_requerimiento">
               <option value="">Seleccione un requerimiento</option>
-              <option *ngFor="let row of tablaRequerimientos; let i = index" [value]="i"
-                [disabled]="requerimientoEsGlobal(row.idfila)">
-                {{'E-' + row.idfila}} => {{row.descripcion}} {{ requerimientoEsGlobal(row.idfila) ? '(BLOQUEADO -
-                GLOBAL)' : '' }}
+              <option *ngFor="let row of requerimientosDisponibles" [value]="row.indexOriginal">
+                {{ 'E-' + row.idfila + (row.indrep > 0 ? '-' + row.indrep : '') }} => {{ row.descripcion }}
+                — Saldo: {{ row.saldo | number:'1.0-2' }} / {{ row.cantidad }}
               </option>
             </select>
+            <mat-hint *ngIf="requerimientosDisponibles.length === 0" class="text-danger">
+              ⚠ Todos los requerimientos ya alcanzaron su tope
+            </mat-hint>
           </mat-form-field>
         </div>
         <div class="col-sm-2 col-2">
           <button type="button" class="btn btn-primary btn-mini w-100 d-felx" (click)="agregarFila()"
-            [disabled]="!formEquipo.get('fila_requerimiento')?.value">
+            [disabled]="!formEquipo.get('fila_requerimiento')?.value || requerimientoSeleccionadoEnTope()">
             <i class="fa fa-plus"></i> Agregar
           </button>
         </div>
@@ -1611,6 +1516,203 @@
       </button>
     </div>
   </div>
+</app-modal-basic> -->
+
+<app-modal-basic #modalEquipo [dialogClass]="'modal-lg modalgrande3'">
+  <div class="app-modal-header">
+    <h4 class="modal-title tit-modal1"><b>Datos Equipo</b></h4>
+    <button type="button" class="close basic-close" (click)="cerrarModalEquipo()">
+      <span aria-hidden="true">&times;</span>
+    </button>
+  </div>
+  <div class="app-modal-body">
+    <form [formGroup]="formEquipo">
+
+      <!-- ✅ NUEVO: SWITCH PARA CARGAR SALDOS AUTOMÁTICAMENTE (Solo si no es edición) -->
+      <div class="row mb-3" *ngIf="!actualizarEquipos">
+        <div class="col-12 d-flex align-items-center mb-1">
+          <div class="switch switch-primary d-inline m-r-10" style="position: relative;bottom: 4px;">
+            <input type="checkbox" id="switch-auto-saldo" [(ngModel)]="cargarTodosLosSaldos"
+              [ngModelOptions]="{standalone: true}" (change)="toggleCargarSaldos()">
+            <label for="switch-auto-saldo" class="cr"></label>
+          </div>
+          <label for="switch-auto-saldo" class="mb-0 ml-2" style="cursor:pointer">
+            <b>Cargar saldo automáticamente</b> (Trae todos los requerimientos con saldo pendiente)
+          </label>
+        </div>
+      </div>
+
+      <!-- SELECT MANUAL (Se oculta si el switch está activo para evitar confusiones) -->
+      <div class="row mb-3" *ngIf="!actualizarEquipos && !cargarTodosLosSaldos">
+        <div class="col-sm-10 col-10">
+          <mat-form-field appearance="outline" class="mff-reduc w-100">
+            <mat-label>Requerimiento</mat-label>
+            <select matNativeControl formControlName="fila_requerimiento">
+              <option value="">Seleccione un requerimiento</option>
+              <option *ngFor="let row of requerimientosDisponibles; trackBy: trackReq" [value]="row.indexOriginal">
+                {{ 'E-' + row.idfila + (row.indrep > 0 ? '-' + row.indrep : '') }} => {{ row.descripcion }}
+                — Saldo: {{ row.saldo | number:'1.0-2' }} / {{ row.cantidad }}
+              </option>
+            </select>
+            <mat-hint *ngIf="requerimientosDisponibles.length === 0" class="text-danger">
+              ⚠ Todos los requerimientos ya alcanzaron su tope
+            </mat-hint>
+          </mat-form-field>
+        </div>
+        <div class="col-sm-2 col-2">
+          <button type="button" class="btn btn-primary btn-mini w-100 d-felx" (click)="agregarFila()"
+            [disabled]="!formEquipo.get('fila_requerimiento')?.value || requerimientoSeleccionadoEnTope()">
+            <i class="fa fa-plus"></i> Agregar
+          </button>
+        </div>
+      </div>
+
+      <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
+        <table class=" table-bordered  tab-10">
+          <thead class="table-light text-center" style="position: sticky; top: 0; background: white; z-index: 1;">
+            <tr>
+              <th appAnchocol [ancho]="50">Item</th>
+              <th appAnchocol [ancho]="200" [detalle]="true">Equipo</th>
+              <th appAnchocol [ancho]="100">Placa</th>
+              <th appAnchocol [ancho]="70">Und</th>
+              <th appAnchocol [ancho]="80">Cant. Req</th>
+              <th appAnchocol [ancho]="80">Cant. Regis.</th>
+              <th appAnchocol [ancho]="100">P.U.</th>
+              <th appAnchocol [ancho]="100">Parcial</th>
+              <th appAnchocol [ancho]="100">Tipo Registro</th>
+              <th appAnchocol [ancho]="100">Tipo</th>
+              <th appAnchocol [ancho]="40"></th>
+            </tr>
+          </thead>
+          <tbody formArrayName="equipos">
+            <tr *ngFor="let equipo of equipos.controls; let i = index" [formGroupName]="i" class="fila-24">
+              <td class="celda-item">
+                <span class="form-control-plaintext text-center texto-24">{{ equipo.get('item')?.value }}</span>
+              </td>
+
+              <td>
+                <input type="text" class="form-control form-control-sm input-24" formControlName="descripcion"
+                  [class.is-invalid]="equipo.get('descripcion')?.invalid && equipo.get('descripcion')?.touched"
+                  placeholder="Placa">
+              </td>
+              <td>
+                <input type="text" class="form-control form-control-sm input-24" formControlName="placa"
+                  [class.is-invalid]="equipo.get('placa')?.invalid && equipo.get('placa')?.touched" placeholder="Placa">
+              </td>
+
+              <td>
+                <span class="form-control-plaintext text-center texto-24">{{ equipo.get('unidad')?.value }}</span>
+              </td>
+              <!-- <td>
+                <span *ngIf="equipo.get('cantidad')?.disabled; else inputCantidad"
+                  class="form-control-plaintext text-end texto-24">
+                  {{ equipo.get('cantidad')?.value | number:'1.2-2' }}
+                </span>
+                <ng-template #inputCantidad>
+                  <input type="number" step="0.01" class="form-control form-control-sm input-24"
+                    formControlName="cantidad" placeholder="0.00"
+                    [class.is-invalid]="equipo.get('cantidad')?.invalid && equipo.get('cantidad')?.touched"
+                    (input)="validarTopeInput(equipo)">
+                  <div *ngIf="equipo.get('cantidad')?.errors?.['excedeTope']" class="text-danger"
+                    style="font-size: 10px; margin-top: 2px;">
+                    Máx: {{ equipo.get('cantidad')?.errors?.['excedeTope'] }}
+                  </div>
+                </ng-template>
+              </td> -->
+              <td>
+                <!-- ✅ VALIDACIÓN EN EL INPUT DE CANTIDAD -->
+                <span *ngIf="equipo.get('cantidad')?.disabled; else inputCantidad"
+                  class="form-control-plaintext text-end texto-24">
+                  {{ equipo.get('cantidad')?.value | number:'1.2-2' }}
+                </span>
+                <ng-template #inputCantidad>
+                  <input type="number" step="0.01" class="form-control form-control-sm input-24"
+                    formControlName="cantidad" placeholder="0.00"
+                    [class.is-invalid]="equipo.get('cantidad')?.invalid && equipo.get('cantidad')?.touched"
+                    (input)="onCantidadInput(equipo)">
+                  <div *ngIf="equipo.get('cantidad')?.touched && equipo.get('cantidad')?.errors?.['excedeTope']"
+                    class="text-danger" style="font-size: 10px; margin-top: 2px;">
+                    Máx: {{ equipo.get('cantidad')?.errors?.['excedeTope'] }}
+                  </div>
+                  <div *ngIf="equipo.get('cantidad')?.touched && equipo.get('cantidad')?.errors?.['required']"
+                    class="text-danger" style="font-size: 10px; margin-top: 2px;">
+                    La cantidad es obligatoria
+                  </div>
+                  <div *ngIf="equipo.get('cantidad')?.touched && equipo.get('cantidad')?.errors?.['min']"
+                    class="text-danger" style="font-size: 10px; margin-top: 2px;">
+                    Debe ser mayor a 0
+                  </div>
+                </ng-template>
+              </td>
+              <td>
+                <span class="form-control-plaintext text-center texto-24">{{ equipo.get('tiempo_registrado')?.value
+                  }}</span>
+              </td>
+              <td>
+                <!-- <span *ngIf="equipo.get('precio_unitario')?.disabled; else inputPrecio"
+                  class="form-control-plaintext text-end texto-24"> -->
+                <span class="form-control-plaintext text-center texto-24">
+                  {{ equipo.get('precio_unitario')?.value | number:'1.2-2' }}
+                </span>
+                <!-- <ng-template #inputPrecio>
+                  <input type="number" class="form-control form-control-sm input-24" formControlName="precio_unitario"
+                    (input)="calcularParcial(equipo)" placeholder="0.00"
+                    [class.is-invalid]="equipo.get('precio_unitario')?.invalid && equipo.get('precio_unitario')?.touched">
+                </ng-template> -->
+              </td>
+              <td>
+                <span class="form-control-plaintext text-end texto-24">
+                  {{ equipo.get('total_registrado')?.value | number:'1.2-2' }}
+                </span>
+              </td>
+
+              <td>
+                <select class="form-control form-control-sm input-24" formControlName="tipo_registro"
+                  [class.is-invalid]="equipo.get('tipo_registro')?.invalid && equipo.get('tipo_registro')?.touched">
+                  <option value="ALQUILADO">ALQUILADO</option>
+                  <option value="PROPIO">PROPIO</option>
+                </select>
+              </td>
+
+              <td>
+                <select class="form-select form-select-sm" formControlName="tipo"
+                  [attr.disabled]="itemTieneDesagregados(equipo.get('id_fila')?.value, equipo.get('ind_rep')?.value) ? true : null">
+                  <option value="H-M">H-M</option>
+                  <option value="DIA">DIA</option>
+                  <option value="MES">MES</option>
+                  <option value="GLOBAL">GLOBAL</option>
+                </select>
+              </td>
+
+              <td class="text-center celda-accion">
+                <button type="button" *ngIf="equipo.get('estado')?.value == 1" class="btn btn-danger btn-sm boton-24"
+                  (click)="eliminarFilaModal(i)">
+                  <i class="fa fa-trash mr-0"></i>
+                </button>
+              </td>
+            </tr>
+
+            <tr *ngIf="equipos.length === 0" class="fila-24">
+              <td colspan="11" class="text-center text-muted py-3">
+                No hay servicios agregados. Seleccione un requerimiento y haga clic en Agregar.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </form>
+  </div>
+  <div class="app-modal-footer w-100">
+    <div class="row px-3 justify-content-between">
+      <button type="button" style="margin-right: 5px;" class="btn btn-sm btn-danger ripple"
+        (click)="cerrarModalEquipo()">Cerrar</button>
+      <button type="button" style="margin-right: 5px;" class="btn btn-sm btn-success ripple"
+        (click)="!actualizarEquipos ? agregarEquipo():actualizarEquiposServicio()">
+        <ng-container *ngIf="!actualizarEquipos"> Guardar</ng-container>
+        <ng-container *ngIf="actualizarEquipos"> Actualizar</ng-container>
+      </button>
+    </div>
+  </div>
 </app-modal-basic>
 
 <app-modal-basic #modalEstado [dialogClass]="'modal-sm'">
@@ -1643,7 +1745,8 @@
   </div>
 </app-modal-basic>
 
-<app-modal-basic #modalPartida [dialogClass]="'modal-sm'">
+<app-modal-basic #modalPartida [dialogClass]="'modal-lg'">
+  <!-- Sugiero cambiar 'modal-sm' a 'modal-lg' para que la tabla se vea bien -->
   <div class="app-modal-header">
     <h4 class="modal-title tit-modal1"><b>Vincular a Partida</b></h4>
     <button type="button" class="close basic-close" (click)="cerrarModalVincularPartida()">
@@ -1651,23 +1754,51 @@
     </button>
   </div>
   <div class="app-modal-body">
-    <div class="row">
+    <div class="row mb-2">
       <div class="col-12">
-        <label class="fw-bold mb-1">Partida</label>
-        <ng-select [appendTo]="'body'" [clearable]="true" [(ngModel)]="partidaSeleccionada"
-          placeholder="ingrese descripcion..." [items]="listaPresupuesto" bindLabel="descripcion"
-          [searchFn]="buscarPartida">
-          <ng-template ng-label-tmp let-item="item">
-            <span>{{ item.item + '-' + item.descripcion }}</span>
-          </ng-template>
-          <ng-template ng-option-tmp let-item="item" let-search="searchTerm" let-index="index">
-            <span [ngClass]="{'text-muted': item.disabled}">
-              {{ item.item + '-' + item.descripcion }}
-              <small *ngIf="item.disabled" class="text-danger"> (sin unidad)</small>
-            </span>
-          </ng-template>
-        </ng-select>
+        <input type="text" class="form-control form-control-sm" placeholder="Buscar partida por descripción o ítem..."
+          [(ngModel)]="filtroBusqueda" (ngModelChange)="filtrarPartidas()">
       </div>
+    </div>
+
+    <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
+      <table class="tab-10 table-hover table-bordered m-0" style="font-size: 12px;">
+        <thead class="bg-light sticky-top" style="z-index: 1;">
+          <tr class="text-center">
+            <th style="width: 80px;">Ítem</th>
+            <th>Descripción</th>
+            <th style="width: 60px;" class="text-center">Unidad</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let p of listaPresupuestoTemporal" (click)="seleccionarPartida(p)" [ngClass]="{
+                'highlight': partidaSeleccionada?.indice === p.indice,
+                'text-muted': p.disabled,
+                'fw-bold': !p.unidad && !p.disabled,
+                'fw-normal': p.unidad && !p.disabled,
+                'bg-light': p.esTituloSuperior && filtroBusqueda
+              }" [style.cursor]="(!p.unidad || p.disabled) ? 'not-allowed' : 'pointer'" appPintarfilapre
+            [tipo]="titulo1" [color]="titulo1color" [letra]="titulo1letra" [item]="p.item" [separador]="'.'"
+            [partida]="p.unidad!=''?true:false">
+
+            <td [ngClass]="{'ps-4': p.unidad}">
+              {{ p.item }}
+            </td>
+
+            <td>
+              <span [style.padding-left.px]="!p.unidad ? 0 : 15">
+                {{ p.descripcion }}
+              </span>
+            </td>
+
+            <td class="text-center">{{ p.unidad }}</td>
+          </tr>
+
+          <tr *ngIf="listaPresupuestoTemporal.length === 0">
+            <td colspan="3" class="text-center text-muted py-3">No se encontraron resultados</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
 
     <div class="row mt-2" *ngIf="partidaSeleccionada">
